@@ -1,0 +1,12 @@
+{
+  "name": "codetrek",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build:frontend": "npm run build --prefix client",
+    "start:prod": "npm run build:frontend && node server/index.js",
+    "dev:frontend": "npm run dev --prefix client",
+    "dev:server": "npm run dev --prefix server",
+    "test": "npm test --prefix server"
+  }
+}

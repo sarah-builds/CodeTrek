@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Temporary debugging
+debug_env.js
+
+# Generated files
+coverage/
+client/dist/
+*.log
+
+# Operating system
+.DS_Store
+Thumbs.db
