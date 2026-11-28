@@ -13,10 +13,11 @@ const envSchema = Joi.object({
   GEMINI_API_KEY: Joi.string().allow('').optional(),
   GEMINI_EMBEDDING_MODEL: Joi.string().default('gemini-embedding-001'),
   GEMINI_EMBEDDING_DIMENSIONS: Joi.number().integer().positive().default(768),
-  GEMINI_CHAT_MODEL: Joi.string().default('gemini-2.5-flash'),
+  GEMINI_CHAT_MODEL: Joi.string().default('gemini-3.5-flash-lite'),
   QDRANT_URL: Joi.string().uri().allow('').optional(),
   QDRANT_API_KEY: Joi.string().allow('').optional(),
   QDRANT_COLLECTION: Joi.string().default('code_chunks'),
+  GITHUB_TOKEN: Joi.string().allow('').optional(),
 }).unknown();
 
 const { error, value: envVars } = envSchema.validate(process.env);
@@ -40,4 +41,5 @@ module.exports = {
   qdrantUrl: envVars.QDRANT_URL || '',
   qdrantApiKey: envVars.QDRANT_API_KEY || '',
   qdrantCollection: envVars.QDRANT_COLLECTION,
+  githubToken: envVars.GITHUB_TOKEN || '',
 };

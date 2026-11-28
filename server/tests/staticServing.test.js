@@ -1,11 +1,18 @@
 const request = require('supertest');
 const path = require('path');
+const mongoose = require('mongoose');
+const { close: closeWorkerPool } = require('../services/analysisWorkerPool');
 
 // Ensure production mode for static serving
 process.env.NODE_ENV = 'production';
 
 // Require the app after setting env
 const { app } = require('../index');
+
+afterAll(async () => {
+  await closeWorkerPool();
+  await mongoose.disconnect();
+});
 
 describe('Static serving in production', () => {
   test('GET / returns index.html', async () => {

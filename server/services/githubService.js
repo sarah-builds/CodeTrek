@@ -145,6 +145,14 @@ async function githubRequest(fn, args = [], attempt = 1) {
     }
 
     logger.warn(`GitHub rate limited, retrying in ${waitMs}ms (attempt ${attempt})`);
+    const MAX_RATE_LIMIT_WAIT_MS = 15000;
+    if (process.env.NODE_ENV !== 'test' && waitMs > MAX_RATE_LIMIT_WAIT_MS) {
+      const rateErr = new Error('GitHub rate limit exceeded; retry window too long');
+      rateErr.code = 'RateLimitExceeded';
+      rateErr.status = 429;
+      rateErr.retryAfter = Math.ceil(waitMs / 1000);
+      throw rateErr;
+    }
     // 5. Wait outside the limiter if necessary.
     if (waitMs > 0) {
       await new Promise(res => setTimeout(res, waitMs));

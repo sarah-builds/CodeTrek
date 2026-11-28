@@ -42,20 +42,19 @@ router.post('/', authenticate, async (req, res) => {
   if (!repository) {
     return errorResponse(res, 404, 'Repository not found');
   }
-  if (String(repository.ownerId) !== String(userId)) {
+  if (String(repository.owner) !== String(userId)) {
     return errorResponse(res, 403, 'You do not have access to this repository');
   }
-  if (!repository.ragVersionId) {
+  if (!repository.activeRagVersionId) {
     return errorResponse(res, 409, 'RAG indexing not yet published for this repository');
   }
 
   // 3. Retrieve relevant chunks (handle possible service errors)
   let retrieved;
   try {
-    retrieved = await ragRetrievalService.retrieve({
+    retrieved = await ragRetrievalService.retrieveRelevantChunks({
       repositoryId: repoId,
       userId,
-      ragVersionId: repository.ragVersionId,
       question: trimmed,
     });
   } catch (e) {
@@ -69,10 +68,10 @@ router.post('/', authenticate, async (req, res) => {
   // 5. Generate grounded answer
   let answerResult;
   try {
-    answerResult = await ragAnswerService.generateAnswer({
+    answerResult = await ragAnswerService.generateGroundedAnswer({
       question: trimmed,
       chunks: retrieved.chunks,
-      ragVersionId: repository.ragVersionId,
+      repositoryName: retrieved.repositoryName,
     });
   } catch (e) {
     console.error('RAG answer generation error', e);
@@ -84,7 +83,7 @@ router.post('/', authenticate, async (req, res) => {
     answer: answerResult.answer,
     citations: answerResult.citations || [],
     insufficientContext,
-    ragVersionId: repository.ragVersionId,
+    ragVersionId: repository.activeRagVersionId,
   };
 
   return res.json(response);

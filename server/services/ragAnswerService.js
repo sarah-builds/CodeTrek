@@ -159,7 +159,7 @@ async function generateGroundedAnswer({ question, chunks, repositoryName = 'repo
     throw err;
   }
 
-  const model = options.model || config.geminiChatModel || 'gemini-2.5-flash';
+  const model = options.model || config.geminiChatModel || 'gemini-3.5-flash-lite';
   const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`;
 
   const systemInstruction = [
