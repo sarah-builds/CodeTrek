@@ -57,31 +57,61 @@ function validateEmbeddingVector(vector, expectedDimensions) {
   return vector;
 }
 
+const DEFAULT_MAX_RETRY_DELAY_MS = 15000;
+
+function parseRetryAfterMs(headerValue) {
+  if (!headerValue) return null;
+  const seconds = Number(headerValue);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.round(seconds * 1000);
+  }
+  const dateMs = Date.parse(headerValue);
+  if (Number.isFinite(dateMs)) {
+    return Math.max(0, dateMs - Date.now());
+  }
+  return null;
+}
+
 /**
- * Execute a fetch request with bounded exponential backoff retries and timeout.
+ * Execute a fetch request with bounded exponential backoff retries, jitter,
+ * Retry-After support, and a fresh AbortController + timeout per attempt.
  */
 async function fetchWithRetry(url, init, options = {}) {
-  const timeoutMs = options.timeoutMs ?? 30000; // 30 seconds default
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timeoutMs = options.timeoutMs ?? 30000; // 30 seconds default per attempt
   const fetchImpl = options.fetch || globalThis.fetch;
   if (typeof fetchImpl !== 'function') {
-    clearTimeout(timer);
     throw new Error('Global fetch is unavailable');
   }
 
   const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
   const baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
+  const maxRetryDelayMs = options.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
+  const externalSignal = options.signal;
 
   let lastError;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (externalSignal?.aborted) {
+      const abortErr = new Error('Gemini request aborted');
+      abortErr.name = 'AbortError';
+      abortErr.code = 'GeminiRequestAborted';
+      throw abortErr;
+    }
+
+    const controller = new AbortController();
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal) {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    let retryAfterHeader = null;
     try {
       const res = await fetchImpl(url, { ...init, signal: controller.signal });
-      clearTimeout(timer);
       if (res.ok) {
         return res;
       }
 
+      retryAfterHeader = typeof res.headers?.get === 'function' ? res.headers.get('retry-after') : null;
       const bodyText = typeof res.text === 'function' ? await res.text() : '';
       const err = new Error(`Gemini embedding request failed with status ${res.status}`);
       err.status = res.status;
@@ -93,25 +123,49 @@ async function fetchWithRetry(url, init, options = {}) {
       }
       lastError = err;
     } catch (err) {
+      if (externalSignal?.aborted) {
+        const abortErr = new Error('Gemini request aborted');
+        abortErr.name = 'AbortError';
+        abortErr.code = 'GeminiRequestAborted';
+        throw abortErr;
+      }
       if (err.name === 'AbortError') {
         err.code = 'GeminiRequestTimeout';
         err.message = `Gemini request timed out after ${timeoutMs}ms`;
-        throw err;
-      }
-      const isRetryable =
-        err.code === 'GeminiApiError' ? RETRYABLE_STATUS_CODES.has(err.status) : true;
+        if (attempt === maxRetries) {
+          throw err;
+        }
+        lastError = err;
+      } else {
+        const isRetryable =
+          err.code === 'GeminiApiError' ? RETRYABLE_STATUS_CODES.has(err.status) : true;
 
-      if (!isRetryable || attempt === maxRetries) {
-        throw err;
+        if (!isRetryable || attempt === maxRetries) {
+          throw err;
+        }
+        lastError = err;
       }
-      lastError = err;
+    } finally {
+      clearTimeout(timer);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
     }
 
-    const delay = baseDelayMs * Math.pow(2, attempt);
+    let delay = 0;
+    if (baseDelayMs > 0) {
+      const retryAfterMs = parseRetryAfterMs(retryAfterHeader);
+      if (retryAfterMs !== null) {
+        delay = Math.min(retryAfterMs, maxRetryDelayMs);
+      } else {
+        const exp = baseDelayMs * Math.pow(2, attempt);
+        const jitter = Math.floor(Math.random() * Math.min(250, Math.max(1, baseDelayMs)));
+        delay = Math.min(exp + jitter, maxRetryDelayMs);
+      }
+    }
     await sleep(delay);
   }
 
-  clearTimeout(timer);
   throw lastError;
 }
 

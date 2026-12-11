@@ -68,6 +68,13 @@ function formatUnresolvedReason(reason) {
 const ExplorerMainPanel = ({
   repoId,
   repoName,
+  ragStatus,
+  ragErrorCode,
+  activeRagVersionId,
+  pendingRagVersionId,
+  ragIndexedAt,
+  onReindexRag,
+  ragReindexing,
   activeAnalysisVersionId,
   activeTab,
   onTabChange,
@@ -167,6 +174,14 @@ const ExplorerMainPanel = ({
           <AskAiPanel
             repoId={repoId}
             repoName={repoName}
+            ragStatus={ragStatus}
+            ragErrorCode={ragErrorCode}
+            activeRagVersionId={activeRagVersionId}
+            pendingRagVersionId={pendingRagVersionId}
+            ragIndexedAt={ragIndexedAt}
+            hasPublishedAnalysis={hasPublishedAnalysis}
+            onReindexRag={onReindexRag}
+            ragReindexing={ragReindexing}
             onNavigateToCitation={onNavigateToCitation}
           />
         ) : !hasPublishedAnalysis ? (

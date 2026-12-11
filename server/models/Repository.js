@@ -33,7 +33,7 @@ const RepositorySchema = new mongoose.Schema({
   activeRagCommitSha: { type: String },
   ragStatus: {
     type: String,
-    enum: ['none', 'queued', 'running', 'completed', 'failed', 'cancelled'],
+    enum: ['none', 'queued', 'running', 'completed', 'failed', 'cancelled', 'skipped'],
     default: 'none',
   },
   ragError: { type: String },

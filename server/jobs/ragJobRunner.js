@@ -52,6 +52,12 @@ async function createAndEnqueueRagJob(context, options = {}) {
 
   if (!isRagConfigured() && !options.force) {
     logger.debug('RAG indexing skipped (GEMINI_API_KEY or QDRANT_URL not configured)');
+    if (repositoryId) {
+      await Repository.updateOne(
+        { _id: repositoryId, activeRagVersionId: { $exists: false } },
+        { $set: { ragStatus: 'skipped', ragErrorCode: 'RagNotConfigured' } }
+      );
+    }
     return null;
   }
 
@@ -82,7 +88,22 @@ async function createAndEnqueueRagJob(context, options = {}) {
 
     let job = await RagJob.findOne({ repositoryId, ragVersionId });
     if (job && ['queued', 'running'].includes(job.status)) {
-      return job._id;
+      if (ragPromises.has(String(job._id))) {
+        return job._id;
+      }
+      // Orphaned job from an interrupted process – mark failed before re-enqueueing
+      job = await RagJob.findByIdAndUpdate(
+        job._id,
+        {
+          $set: {
+            status: 'failed',
+            errorCode: 'ProcessInterrupted',
+            errorMessage: 'Background job interrupted by server restart',
+            completedAt: new Date(),
+          },
+        },
+        { new: true }
+      );
     }
     if (job && job.status === 'completed' && repo.activeRagVersionId === ragVersionId) {
       return job._id;
@@ -135,7 +156,7 @@ async function createAndEnqueueRagJob(context, options = {}) {
       return null;
     }
 
-    await enqueueRagJob({
+    const enqueuePromise = enqueueRagJob({
       jobId: job._id,
       repositoryId,
       ragVersionId,
@@ -144,6 +165,17 @@ async function createAndEnqueueRagJob(context, options = {}) {
       commitSha: commitSha || null,
       options,
     });
+
+    if (options.waitForCompletion === false) {
+      enqueuePromise.catch((err) => {
+        logger.error(
+          { repositoryId: repoKey, ragVersionId, error: err.message },
+          'Background RAG job execution error'
+        );
+      });
+    } else {
+      await enqueuePromise;
+    }
 
     return job._id;
   })();
@@ -499,10 +531,55 @@ async function cancelRagJobForRepository(repositoryId, opts = {}) {
   }
 }
 
+/**
+ * Recover any queued/running RagJob records orphaned by a previous server restart.
+ * Marks them failed (ProcessInterrupted) without deleting any published activeRagVersionId.
+ */
+async function recoverInterruptedRagJobs() {
+  const staleJobs = await RagJob.find({ status: { $in: ['queued', 'running'] } });
+  let recoveredCount = 0;
+
+  for (const job of staleJobs) {
+    const jobIdStr = String(job._id);
+    const repoKey = String(job.repositoryId);
+    if (ragPromises.has(jobIdStr) || enqueuePromises.has(repoKey)) {
+      continue;
+    }
+
+    await RagJob.findByIdAndUpdate(job._id, {
+      $set: {
+        status: 'failed',
+        errorCode: 'ProcessInterrupted',
+        errorMessage: 'Background job interrupted by server restart',
+        completedAt: new Date(),
+      },
+    });
+
+    const repo = await Repository.findById(job.repositoryId).select('activeRagVersionId pendingRagVersionId');
+    if (repo && repo.pendingRagVersionId === job.ragVersionId) {
+      await Repository.updateOne(
+        { _id: job.repositoryId, pendingRagVersionId: job.ragVersionId },
+        {
+          $set: {
+            ragStatus: repo.activeRagVersionId ? 'completed' : 'failed',
+            ragErrorCode: 'ProcessInterrupted',
+            ragError: 'Background job interrupted by server restart',
+          },
+          $unset: { pendingRagVersionId: '' },
+        }
+      );
+    }
+    recoveredCount += 1;
+  }
+
+  return recoveredCount;
+}
+
 module.exports = {
   createAndEnqueueRagJob,
   enqueueRagJob,
   cancelRagJobForRepository,
+  recoverInterruptedRagJobs,
   isRagConfigured,
   buildRagVersionId,
   _internal: {

@@ -1,7 +1,7 @@
 // client/src/pages/CodebaseExplorer.jsx
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { getRepository, getRepositoryTree, getFileContent } from '../api/repositories';
+import { getRepository, getRepositoryTree, getFileContent, reindexRepositoryRag } from '../api/repositories';
 import {
   getAnalysisStatus,
   getFileAnalysis,
@@ -35,6 +35,7 @@ const CodebaseExplorer = () => {
   const [statusData, setStatusData] = useState(null);
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState('');
+  const [ragReindexing, setRagReindexing] = useState(false);
 
   const [activeTab, setActiveTab] = useState('file');
   const [selectedPath, setSelectedPath] = useState('');
@@ -111,30 +112,29 @@ const CodebaseExplorer = () => {
     return () => controller.abort();
   }, [loadWorkspace]);
 
-  // Poll analysis status while queued or running
+  // Poll analysis & RAG status while queued or running
   useEffect(() => {
     const st = statusData?.analysisStatus;
-    if (st !== 'queued' && st !== 'running') return undefined;
+    const ragSt = repo?.ragStatus;
+    const analysisActive = st === 'queued' || st === 'running';
+    const ragActive = ragSt === 'queued' || ragSt === 'running';
+    if (!analysisActive && !ragActive) return undefined;
 
     const timer = setInterval(async () => {
       try {
-        const updated = await getAnalysisStatus(id);
+        const [updated, updatedRepo] = await Promise.all([
+          getAnalysisStatus(id),
+          getRepository(id),
+        ]);
         setStatusData(updated);
-        if (
-          updated.analysisStatus === 'completed' ||
-          updated.analysisStatus === 'failed' ||
-          updated.analysisStatus === 'cancelled'
-        ) {
-          const updatedRepo = await getRepository(id);
-          setRepo(updatedRepo);
-        }
+        setRepo(updatedRepo);
       } catch (_) {
         // Ignore transient polling errors
       }
     }, 3000);
 
     return () => clearInterval(timer);
-  }, [id, statusData?.analysisStatus]);
+  }, [id, statusData?.analysisStatus, repo?.ragStatus]);
 
   // Fetch selected file analysis
   useEffect(() => {
@@ -270,6 +270,19 @@ const CodebaseExplorer = () => {
     });
     setActiveTab('file');
   }, []);
+
+  const handleReindexRag = useCallback(async () => {
+    setRagReindexing(true);
+    try {
+      await reindexRepositoryRag(id);
+      const repoRes = await getRepository(id);
+      setRepo(repoRes);
+    } catch (err) {
+      setRepoError(err.response?.data?.message || 'Failed to schedule RAG indexing');
+    } finally {
+      setRagReindexing(false);
+    }
+  }, [id]);
 
   // Fetch symbols when Symbols tab is active
   useEffect(() => {
@@ -436,6 +449,13 @@ const CodebaseExplorer = () => {
             <ExplorerMainPanel
               repoId={id}
               repoName={repo?.name}
+              ragStatus={repo?.ragStatus}
+              ragErrorCode={repo?.ragErrorCode}
+              activeRagVersionId={repo?.activeRagVersionId}
+              pendingRagVersionId={repo?.pendingRagVersionId}
+              ragIndexedAt={repo?.ragIndexedAt}
+              onReindexRag={handleReindexRag}
+              ragReindexing={ragReindexing}
               activeAnalysisVersionId={statusData?.activeAnalysisVersionId}
               activeTab={activeTab}
               onTabChange={setActiveTab}

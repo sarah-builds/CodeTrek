@@ -46,7 +46,29 @@ function formatLineRange(startLine, endLine) {
   return `L${startLine}-L${endLine}`;
 }
 
-const AskAiPanel = ({ repoId, repoName, onNavigateToCitation }) => {
+const RAG_STATUS_BADGES = {
+  completed: 'bg-success',
+  running: 'bg-info text-dark',
+  queued: 'bg-warning text-dark',
+  failed: 'bg-danger',
+  skipped: 'bg-secondary',
+  cancelled: 'bg-secondary',
+  none: 'bg-secondary',
+};
+
+const AskAiPanel = ({
+  repoId,
+  repoName,
+  ragStatus = 'none',
+  ragErrorCode = null,
+  activeRagVersionId = null,
+  pendingRagVersionId = null,
+  ragIndexedAt = null,
+  hasPublishedAnalysis = false,
+  onReindexRag,
+  ragReindexing = false,
+  onNavigateToCitation,
+}) => {
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -98,25 +120,69 @@ const AskAiPanel = ({ repoId, repoName, onNavigateToCitation }) => {
     <div className="d-flex flex-column gap-3 h-100">
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
-          <h6 className="mb-0 text-light">Ask AI</h6>
+          <div className="d-flex align-items-center gap-2">
+            <h6 className="mb-0 text-light">Ask AI</h6>
+            <span
+              className={`badge ${RAG_STATUS_BADGES[ragStatus] || 'bg-secondary'}`}
+              style={{ fontSize: '0.68rem' }}
+            >
+              RAG: {ragStatus || 'none'}
+            </span>
+            {activeRagVersionId && (
+              <span className="small ct-muted ct-mono">
+                v:{activeRagVersionId.slice(0, 8)}
+              </span>
+            )}
+          </div>
           <div className="small ct-muted">
             Ask natural-language questions about {repoName || 'this repository'}
+            {ragIndexedAt ? ` · indexed ${new Date(ragIndexedAt).toLocaleString()}` : ''}
           </div>
         </div>
-        {messages.length > 0 && (
-          <button
-            type="button"
-            className="btn btn-sm btn-outline-secondary"
-            disabled={loading}
-            onClick={() => {
-              setMessages([]);
-              setError('');
-            }}
-          >
-            Clear Chat
-          </button>
-        )}
+        <div className="d-flex align-items-center gap-2">
+          {hasPublishedAnalysis &&
+            ragStatus !== 'queued' &&
+            ragStatus !== 'running' &&
+            !activeRagVersionId &&
+            typeof onReindexRag === 'function' && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-info"
+                disabled={ragReindexing}
+                onClick={onReindexRag}
+              >
+                {ragReindexing ? 'Scheduling...' : ragStatus === 'failed' ? 'Retry AI Index' : 'Build AI Index'}
+              </button>
+            )}
+          {messages.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary"
+              disabled={loading}
+              onClick={() => {
+                setMessages([]);
+                setError('');
+              }}
+            >
+              Clear Chat
+            </button>
+          )}
+        </div>
       </div>
+
+      {!activeRagVersionId && (
+        <div className="alert alert-secondary py-2 px-3 small mb-0">
+          {ragStatus === 'running' || ragStatus === 'queued'
+            ? `RAG indexing is currently ${ragStatus}${
+                pendingRagVersionId ? ` (${pendingRagVersionId.slice(0, 8)})` : ''
+              }. Ask AI will be ready once embeddings finish.`
+            : ragStatus === 'failed'
+              ? `RAG indexing failed${ragErrorCode ? ` (${ragErrorCode})` : ''}. No published RAG version is available yet.`
+              : ragStatus === 'skipped'
+                ? 'RAG indexing was skipped because Gemini or Qdrant is not configured.'
+                : 'RAG indexing has not been published for this repository yet.'}
+        </div>
+      )}
 
       <div className="d-flex flex-column gap-2 flex-grow-1">
         {messages.length === 0 && !loading && (

@@ -20,7 +20,14 @@ const {
 } = require('../services/githubService');
 const { enqueueIndexingJob, cancelJobForRepository } = require('../jobs/indexingJobRunner');
 const { cancelAnalysisJobForRepository } = require('../jobs/analysisJobRunner');
-const { cancelRagJobForRepository } = require('../jobs/ragJobRunner');
+const {
+  cancelRagJobForRepository,
+  createAndEnqueueRagJob,
+  recoverInterruptedRagJobs,
+  isRagConfigured,
+  buildRagVersionId,
+  _internal: ragRunnerInternal,
+} = require('../jobs/ragJobRunner');
 const { deleteRepositoryPoints } = require('../services/qdrantService');
 const { awaitWorkerSettlement } = require('../services/analysisWorkerPool');
 const { fetchFileContent } = require('../services/githubContentService');
@@ -123,6 +130,8 @@ async function listRepositories(req, res) {
     defaultBranch: r.defaultBranch,
     indexingStatus: r.indexingStatus,
     indexedAt: r.indexedAt,
+    ragStatus: r.ragStatus || 'none',
+    activeRagVersionId: r.activeRagVersionId || null,
   })));
 }
 
@@ -142,6 +151,11 @@ async function getRepository(req, res) {
     indexingStatus: repo.indexingStatus,
     indexingError: repo.indexingError,
     indexedAt: repo.indexedAt,
+    ragStatus: repo.ragStatus || 'none',
+    ragErrorCode: repo.ragErrorCode || null,
+    activeRagVersionId: repo.activeRagVersionId || null,
+    pendingRagVersionId: repo.pendingRagVersionId || null,
+    ragIndexedAt: repo.ragIndexedAt || null,
   });
 }
 
@@ -315,6 +329,94 @@ async function deleteRepository(req, res) {
   return res.status(204).send();
 }
 
+/** POST /api/repositories/:id/rag/reindex */
+async function reindexRag(req, res) {
+  const { id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({ message: 'Invalid repository ID' });
+  }
+
+  const repo = await Repository.findById(id);
+  if (!repo) {
+    return res.status(404).json({ message: 'Repository not found' });
+  }
+  assertOwnership(req, repo);
+
+  if (repo.deletionRequestedAt) {
+    return res.status(409).json({ message: 'Repository deletion is in progress' });
+  }
+
+  if (!repo.activeAnalysisVersionId || repo.analysisStatus !== 'completed') {
+    return res.status(409).json({
+      message: 'AST analysis must complete before RAG indexing can run',
+    });
+  }
+
+  if (!isRagConfigured()) {
+    await Repository.updateOne(
+      { _id: repo._id, activeRagVersionId: { $exists: false } },
+      { $set: { ragStatus: 'skipped', ragErrorCode: 'RagNotConfigured' } }
+    );
+    return res.status(503).json({
+      message: 'RAG indexing is not configured on this server',
+      ragStatus: 'skipped',
+      ragErrorCode: 'RagNotConfigured',
+    });
+  }
+
+  // Check for existing active job; recover if orphaned by a prior server restart
+  let existingActive = await RagJob.findOne({
+    repositoryId: repo._id,
+    status: { $in: ['queued', 'running'] },
+  });
+
+  if (
+    existingActive &&
+    !ragRunnerInternal.ragPromises.has(String(existingActive._id)) &&
+    !ragRunnerInternal.enqueuePromises.has(String(repo._id))
+  ) {
+    await recoverInterruptedRagJobs();
+    existingActive = await RagJob.findOne({
+      repositoryId: repo._id,
+      status: { $in: ['queued', 'running'] },
+    });
+  }
+
+  if (existingActive) {
+    return res.status(200).json({
+      jobId: existingActive._id,
+      status: existingActive.status,
+      ragVersionId: existingActive.ragVersionId,
+      ragStatus: repo.ragStatus || existingActive.status,
+      alreadyActive: true,
+    });
+  }
+
+  const analysisVersionId = repo.activeAnalysisVersionId;
+  const indexVersionId = repo.activeIndexVersionId || analysisVersionId;
+  const ragVersionId = buildRagVersionId(analysisVersionId, indexVersionId);
+
+  const jobId = await createAndEnqueueRagJob(
+    {
+      repositoryId: repo._id,
+      analysisVersionId,
+      indexVersionId,
+      commitSha: repo.activeCommitSha || null,
+    },
+    { waitForCompletion: false }
+  );
+
+  const job = jobId ? await RagJob.findById(jobId).select('status ragVersionId') : null;
+
+  return res.status(202).json({
+    jobId: job?._id || jobId,
+    status: job?.status || 'queued',
+    ragVersionId: job?.ragVersionId || ragVersionId,
+    ragStatus: 'queued',
+    alreadyActive: false,
+  });
+}
+
 module.exports = {
   createRepository,
   listRepositories,
@@ -322,4 +424,5 @@ module.exports = {
   getRepositoryTree,
   getFileContent,
   deleteRepository,
+  reindexRag,
 };

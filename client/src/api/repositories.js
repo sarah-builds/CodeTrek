@@ -38,3 +38,9 @@ export async function askRepository(repoId, question) {
   const res = await api.post(`/api/repositories/${repoId}/ask`, { question });
   return res.data;
 }
+
+/** Trigger safe RAG reindexing for a repository */
+export async function reindexRepositoryRag(repoId) {
+  const res = await api.post(`/api/repositories/${repoId}/rag/reindex`);
+  return res.data;
+}

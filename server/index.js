@@ -10,6 +10,7 @@ const askRouter = require('./routes/ask');
 const analysisRouter = require('./routes/analysis');
 const { logger } = require('./utils/logger');
 const { errorHandler } = require('./middleware/errorHandler');
+const { recoverInterruptedRagJobs } = require('./jobs/ragJobRunner');
 
 const app = express();
 const PORT = config.port;
@@ -28,7 +29,14 @@ mongoose
     useNewUrlParser: true,
     useUnifiedTopology: true,
   })
-  .then(() => logger.info('MongoDB connected'))
+  .then(() => {
+    logger.info('MongoDB connected');
+    if (require.main === module) {
+      recoverInterruptedRagJobs().catch((err) => {
+        logger.warn('Failed to recover interrupted RAG jobs: %s', err.message);
+      });
+    }
+  })
   .catch((err) => {
     logger.error('MongoDB connection error', err);
     process.exit(1);
