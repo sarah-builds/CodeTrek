@@ -1,6 +1,7 @@
 // client/src/components/explorer/ExplorerMainPanel.jsx
 import React, { Suspense, lazy } from 'react';
 import SourceCodeViewer from './SourceCodeViewer';
+import AskAiPanel from './AskAiPanel';
 
 const DependencyGraphView = lazy(() => import('./DependencyGraphView'));
 
@@ -66,6 +67,7 @@ function formatUnresolvedReason(reason) {
 
 const ExplorerMainPanel = ({
   repoId,
+  repoName,
   activeAnalysisVersionId,
   activeTab,
   onTabChange,
@@ -75,6 +77,7 @@ const ExplorerMainPanel = ({
   onNavigateToSymbol,
   onNavigateToCall,
   onNavigateToCallTarget,
+  onNavigateToCitation,
   selectedLocation,
   sourceData,
   sourceLoading,
@@ -148,10 +151,25 @@ const ExplorerMainPanel = ({
             Dependency Graph
           </button>
         </li>
+        <li className="nav-item">
+          <button
+            type="button"
+            className={`nav-link ${activeTab === 'ask' ? 'active' : ''}`}
+            onClick={() => onTabChange('ask')}
+          >
+            Ask AI
+          </button>
+        </li>
       </ul>
 
       <div className="p-3 ct-main-scroll flex-grow-1">
-        {!hasPublishedAnalysis ? (
+        {activeTab === 'ask' ? (
+          <AskAiPanel
+            repoId={repoId}
+            repoName={repoName}
+            onNavigateToCitation={onNavigateToCitation}
+          />
+        ) : !hasPublishedAnalysis ? (
           <div className="ct-surface p-4 text-center ct-muted">
             <h6 className="text-light mb-2">Analysis Results Unavailable</h6>
             <p className="mb-0 small">

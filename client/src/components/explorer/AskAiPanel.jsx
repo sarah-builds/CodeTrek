@@ -1,0 +1,246 @@
+// client/src/components/explorer/AskAiPanel.jsx
+import React, { useState } from 'react';
+import { askRepository } from '../../api/repositories';
+
+const EXAMPLE_QUESTIONS = [
+  'What is the main entry point of this repository?',
+  'How are routes, controllers, or core modules structured?',
+  'Where is error handling or validation implemented?',
+];
+
+function formatAskError(err) {
+  if (!err?.response) {
+    if (err?.code === 'ECONNABORTED') {
+      return 'Request timed out while waiting for an answer. Please try again.';
+    }
+    return 'Network error while contacting the server. Please check your connection and try again.';
+  }
+
+  const { status, data } = err.response;
+  const serverMsg = data?.error || data?.message;
+
+  if (status === 400) {
+    return serverMsg || 'Invalid question. Please enter a non-empty question up to 500 characters.';
+  }
+  if (status === 401) {
+    return 'Authentication required. Please log in again to ask questions.';
+  }
+  if (status === 404) {
+    return serverMsg || 'Repository not found.';
+  }
+  if (status === 409) {
+    return serverMsg || 'RAG indexing is not ready yet for this repository.';
+  }
+  if (status === 429) {
+    return serverMsg || 'Rate limit exceeded. Please wait a moment and try again.';
+  }
+  if (status >= 500) {
+    return serverMsg || 'Server error while generating an answer. Please try again shortly.';
+  }
+  return serverMsg || `Request failed (HTTP ${status}).`;
+}
+
+function formatLineRange(startLine, endLine) {
+  if (!startLine) return '';
+  if (!endLine || endLine === startLine) return `L${startLine}`;
+  return `L${startLine}-L${endLine}`;
+}
+
+const AskAiPanel = ({ repoId, repoName, onNavigateToCitation }) => {
+  const [question, setQuestion] = useState('');
+  const [messages, setMessages] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const trimmed = question.trim();
+  const isTooLong = trimmed.length > 500;
+  const canSubmit = !loading && trimmed.length > 0 && !isTooLong;
+
+  const submitQuestion = async (rawText) => {
+    const text = (rawText ?? question).trim();
+    if (!text || text.length > 500 || loading) return;
+
+    const userMsg = {
+      id: `user-${Date.now()}`,
+      role: 'user',
+      content: text,
+    };
+
+    setMessages((prev) => [...prev, userMsg]);
+    setQuestion('');
+    setError('');
+    setLoading(true);
+
+    try {
+      const data = await askRepository(repoId, text);
+      const aiMsg = {
+        id: `assistant-${Date.now()}`,
+        role: 'assistant',
+        content: data?.answer || '',
+        citations: Array.isArray(data?.citations) ? data.citations : [],
+        insufficientContext: Boolean(data?.insufficientContext),
+        ragVersionId: data?.ragVersionId || null,
+      };
+      setMessages((prev) => [...prev, aiMsg]);
+    } catch (err) {
+      setError(formatAskError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    submitQuestion();
+  };
+
+  return (
+    <div className="d-flex flex-column gap-3 h-100">
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+          <h6 className="mb-0 text-light">Ask AI</h6>
+          <div className="small ct-muted">
+            Ask natural-language questions about {repoName || 'this repository'}
+          </div>
+        </div>
+        {messages.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-secondary"
+            disabled={loading}
+            onClick={() => {
+              setMessages([]);
+              setError('');
+            }}
+          >
+            Clear Chat
+          </button>
+        )}
+      </div>
+
+      <div className="d-flex flex-column gap-2 flex-grow-1">
+        {messages.length === 0 && !loading && (
+          <div className="ct-surface p-3">
+            <div className="small fw-semibold text-light mb-2">
+              Example questions
+            </div>
+            <p className="small ct-muted mb-2">
+              Answers are grounded in indexed repository code and include clickable file citations.
+            </p>
+            <div className="d-flex flex-column gap-2">
+              {EXAMPLE_QUESTIONS.map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  className="btn btn-sm btn-outline-info text-start"
+                  disabled={loading}
+                  onClick={() => submitQuestion(example)}
+                >
+                  {example}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {messages.map((msg) => (
+          <div
+            key={msg.id}
+            className={`ct-surface p-3 ${
+              msg.role === 'user' ? 'border-info border-opacity-50' : ''
+            }`}
+          >
+            <div className="d-flex justify-content-between align-items-center mb-1">
+              <span
+                className={`small fw-semibold ${
+                  msg.role === 'user' ? 'text-info' : 'text-success'
+                }`}
+              >
+                {msg.role === 'user' ? 'You' : 'Codetrek AI'}
+              </span>
+              {msg.role === 'assistant' && msg.insufficientContext && (
+                <span className="badge bg-warning text-dark" style={{ fontSize: '0.68rem' }}>
+                  Limited context
+                </span>
+              )}
+            </div>
+
+            <div className="small text-light" style={{ whiteSpace: 'pre-wrap' }}>
+              {msg.content}
+            </div>
+
+            {msg.role === 'assistant' && msg.citations && msg.citations.length > 0 && (
+              <div className="mt-2 pt-2 border-top border-secondary border-opacity-25">
+                <div className="small ct-muted mb-1">Sources</div>
+                <div className="d-flex flex-wrap gap-1">
+                  {msg.citations.map((cit, idx) => {
+                    const lineRange = formatLineRange(cit.startLine, cit.endLine);
+                    const label = `${cit.filePath}${lineRange ? `:${lineRange}` : ''}${
+                      cit.symbolName ? ` (${cit.symbolName})` : ''
+                    }`;
+                    return (
+                      <button
+                        key={`${cit.filePath}-${cit.startLine}-${cit.endLine}-${idx}`}
+                        type="button"
+                        className="btn btn-sm btn-outline-info ct-mono py-0 px-2"
+                        style={{ fontSize: '0.75rem' }}
+                        onClick={() => onNavigateToCitation?.(cit)}
+                        title={`Open ${cit.filePath} in File View`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+
+        {loading && (
+          <div className="ct-surface p-3 d-flex align-items-center gap-2 small ct-muted">
+            <div className="spinner-border spinner-border-sm text-info" role="status" />
+            <span>Searching repository context and generating answer...</span>
+          </div>
+        )}
+      </div>
+
+      {error && (
+        <div className="alert alert-danger py-2 px-3 small mb-0" role="alert">
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="d-flex flex-column gap-1">
+        <div className="input-group">
+          <input
+            type="text"
+            className="form-control form-control-sm bg-dark text-light border-secondary"
+            placeholder="Ask a question about this repository..."
+            aria-label="Ask a question about this repository"
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            disabled={loading}
+          />
+          <button
+            type="submit"
+            className="btn btn-sm btn-primary"
+            disabled={!canSubmit}
+          >
+            {loading ? 'Sending...' : 'Send'}
+          </button>
+        </div>
+        <div className="d-flex justify-content-between align-items-center small">
+          <span className={isTooLong ? 'text-danger' : 'ct-muted'}>
+            {isTooLong ? 'Question exceeds 500 characters.' : 'Press Enter or click Send.'}
+          </span>
+          <span className={isTooLong ? 'text-danger' : 'ct-muted'}>
+            {trimmed.length}/500
+          </span>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+export default AskAiPanel;

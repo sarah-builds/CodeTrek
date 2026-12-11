@@ -257,6 +257,20 @@ const CodebaseExplorer = () => {
     setActiveTab('file');
   }, []);
 
+  const handleNavigateToCitation = useCallback((citation) => {
+    if (!citation?.filePath) return;
+    setSelectedPath(citation.filePath);
+    setSelectedLocation({
+      filePath: citation.filePath,
+      startLine: citation.startLine,
+      endLine: citation.endLine || citation.startLine,
+      label: citation.symbolName || `${citation.filePath}:L${citation.startLine}`,
+      symbol: null,
+      call: null,
+    });
+    setActiveTab('file');
+  }, []);
+
   // Fetch symbols when Symbols tab is active
   useEffect(() => {
     if (activeTab !== 'symbols' || !hasPublishedAnalysis) return undefined;
@@ -421,6 +435,7 @@ const CodebaseExplorer = () => {
           <div className="col-12 col-lg-6">
             <ExplorerMainPanel
               repoId={id}
+              repoName={repo?.name}
               activeAnalysisVersionId={statusData?.activeAnalysisVersionId}
               activeTab={activeTab}
               onTabChange={setActiveTab}
@@ -430,6 +445,7 @@ const CodebaseExplorer = () => {
               onNavigateToSymbol={handleNavigateToSymbol}
               onNavigateToCall={handleNavigateToCall}
               onNavigateToCallTarget={handleNavigateToCallTarget}
+              onNavigateToCitation={handleNavigateToCitation}
               selectedLocation={selectedLocation}
               sourceData={sourceData}
               sourceLoading={sourceLoading}
