@@ -28,6 +28,7 @@ const {
   deleteVersionPoints,
 } = require('../services/qdrantService');
 const logger = require('../utils/logger');
+const { extractSafeErrorDiagnostics } = require('../utils/ragErrorDiagnostics');
 
 const ragControllers = new Map(); // jobId -> AbortController
 const ragPromises = new Map(); // jobId -> Promise
@@ -220,9 +221,10 @@ async function enqueueRagJob(context) {
 async function _runWithErrorHandling(context, abortSignal) {
   const { jobId, repositoryId, ragVersionId, options = {} } = context;
   const qdrantCleanupFn = options.deleteVersionPoints || deleteVersionPoints;
+  const stageTracker = { stage: 'github_fetch' };
 
   try {
-    await _executeRagJob(context, abortSignal);
+    await _executeRagJob(context, abortSignal, stageTracker);
   } catch (err) {
     if (abortSignal.aborted || err.name === 'AbortError') {
       await _markCancelled(jobId, repositoryId);
@@ -230,15 +232,23 @@ async function _runWithErrorHandling(context, abortSignal) {
       return;
     }
 
+    const diag = extractSafeErrorDiagnostics(err, stageTracker.stage);
+    const resolvedCode = diag.errorCode || 'RagIndexingError';
+
     logger.error(
-      { repositoryId: String(repositoryId), ragVersionId, code: err.code },
-      `RAG job failed: ${err.message}`
+      {
+        repositoryId: String(repositoryId),
+        ragVersionId,
+        code: resolvedCode,
+        ...diag,
+      },
+      `RAG job failed: ${diag.errorMessage}`
     );
 
     await RagJob.findByIdAndUpdate(jobId, {
       status: 'failed',
-      errorCode: err.code || 'RagIndexingError',
-      errorMessage: err.message,
+      errorCode: resolvedCode,
+      errorMessage: diag.errorMessage,
       completedAt: new Date(),
     });
 
@@ -248,8 +258,8 @@ async function _runWithErrorHandling(context, abortSignal) {
       {
         $set: {
           ragStatus: 'failed',
-          ragError: err.message,
-          ragErrorCode: err.code || 'RagIndexingError',
+          ragError: diag.errorMessage,
+          ragErrorCode: resolvedCode,
         },
         $unset: { pendingRagVersionId: '' },
       }
@@ -259,7 +269,7 @@ async function _runWithErrorHandling(context, abortSignal) {
   }
 }
 
-async function _executeRagJob(context, abortSignal) {
+async function _executeRagJob(context, abortSignal, stageTracker = { stage: 'github_fetch' }) {
   const {
     jobId,
     repositoryId,
@@ -310,10 +320,12 @@ async function _executeRagJob(context, abortSignal) {
   );
 
   // 1. Ensure Qdrant collection exists and matches configured dimensions
+  stageTracker.stage = 'qdrant_upsert';
   await ensureCollectionFn(options.qdrantOptions || {});
   await checkAborted();
 
   // 2. Chunk repository using exact published version and blob SHAs
+  stageTracker.stage = 'github_fetch';
   const chunkResult = await chunkFn(repositoryId, {
     analysisVersionId,
     indexVersionId,
@@ -338,6 +350,7 @@ async function _executeRagJob(context, abortSignal) {
     await checkAborted();
     const batch = chunks.slice(i, i + batchSize);
     const texts = batch.map((c) => c.content);
+    stageTracker.stage = 'gemini_embedding';
     const vectors = await embedFn(texts, {
       taskType: 'RETRIEVAL_DOCUMENT',
       ...(options.embedOptions || {}),
@@ -347,6 +360,7 @@ async function _executeRagJob(context, abortSignal) {
     await checkAborted();
 
     const pairs = batch.map((chunk, idx) => ({ chunk, vector: vectors[idx] }));
+    stageTracker.stage = 'qdrant_upsert';
     const upsertRes = await upsertFn(pairs, options.qdrantOptions || {});
     totalUpserted += upsertRes.upsertedCount ?? pairs.length;
 
@@ -360,6 +374,7 @@ async function _executeRagJob(context, abortSignal) {
 
   // 4. Verify vectors were actually indexed in Qdrant before publishing
   if (chunks.length > 0) {
+    stageTracker.stage = 'qdrant_verification';
     const indexedCount = await countFn(
       { repositoryId, ragVersionId },
       options.qdrantOptions || {}
@@ -369,11 +384,13 @@ async function _executeRagJob(context, abortSignal) {
         `Qdrant verification mismatch: expected ${chunks.length} vectors, found ${indexedCount}`
       );
       err.code = 'RagVerificationFailed';
+      err.failureStage = 'qdrant_verification';
       throw err;
     }
   }
 
   // 5. Atomic conditional publication (only if pendingRagVersionId still matches & not deleting)
+  stageTracker.stage = 'publication';
   const publishResult = await Repository.findOneAndUpdate(
     {
       _id: repositoryId,

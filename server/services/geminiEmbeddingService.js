@@ -14,6 +14,7 @@
 'use strict';
 
 const config = require('../config');
+const { extractSafeHost, annotateExternalError } = require('../utils/ragErrorDiagnostics');
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const MAX_GEMINI_BATCH_SIZE = 100;
@@ -87,6 +88,7 @@ async function fetchWithRetry(url, init, options = {}) {
   const baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
   const maxRetryDelayMs = options.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
   const externalSignal = options.signal;
+  const serviceHost = extractSafeHost(url);
 
   let lastError;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -94,7 +96,11 @@ async function fetchWithRetry(url, init, options = {}) {
       const abortErr = new Error('Gemini request aborted');
       abortErr.name = 'AbortError';
       abortErr.code = 'GeminiRequestAborted';
-      throw abortErr;
+      throw annotateExternalError(abortErr, {
+        failureStage: 'gemini_embedding',
+        serviceHost,
+        retryAttempt: attempt,
+      });
     }
 
     const controller = new AbortController();
@@ -119,7 +125,11 @@ async function fetchWithRetry(url, init, options = {}) {
       err.responseBody = bodyText.slice(0, 300);
 
       if (!RETRYABLE_STATUS_CODES.has(res.status) || attempt === maxRetries) {
-        throw err;
+        throw annotateExternalError(err, {
+          failureStage: 'gemini_embedding',
+          serviceHost,
+          retryAttempt: attempt,
+        });
       }
       lastError = err;
     } catch (err) {
@@ -127,13 +137,21 @@ async function fetchWithRetry(url, init, options = {}) {
         const abortErr = new Error('Gemini request aborted');
         abortErr.name = 'AbortError';
         abortErr.code = 'GeminiRequestAborted';
-        throw abortErr;
+        throw annotateExternalError(abortErr, {
+          failureStage: 'gemini_embedding',
+          serviceHost,
+          retryAttempt: attempt,
+        });
       }
       if (err.name === 'AbortError') {
         err.code = 'GeminiRequestTimeout';
         err.message = `Gemini request timed out after ${timeoutMs}ms`;
         if (attempt === maxRetries) {
-          throw err;
+          throw annotateExternalError(err, {
+            failureStage: 'gemini_embedding',
+            serviceHost,
+            retryAttempt: attempt,
+          });
         }
         lastError = err;
       } else {
@@ -141,7 +159,12 @@ async function fetchWithRetry(url, init, options = {}) {
           err.code === 'GeminiApiError' ? RETRYABLE_STATUS_CODES.has(err.status) : true;
 
         if (!isRetryable || attempt === maxRetries) {
-          throw err;
+          throw annotateExternalError(err, {
+            failureStage: 'gemini_embedding',
+            serviceHost,
+            retryAttempt: attempt,
+            defaultCode: 'GeminiNetworkError',
+          });
         }
         lastError = err;
       }

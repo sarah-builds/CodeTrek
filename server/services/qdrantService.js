@@ -14,6 +14,7 @@
 'use strict';
 
 const config = require('../config');
+const { extractSafeHost, annotateExternalError } = require('../utils/ragErrorDiagnostics');
 
 // Provide a fetch implementation for Node environments where global fetch may be unavailable.
 // Tests may mock global.fetch; if not, fall back to node-fetch.
@@ -75,6 +76,8 @@ async function qdrantRequest(clientCfg, method, path, body = undefined, options 
   const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
   const baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
   const url = `${clientCfg.baseUrl}${path}`;
+  const serviceHost = extractSafeHost(clientCfg.baseUrl);
+  const failureStage = options.failureStage || 'qdrant_upsert';
   const fetchFn = options.fetch || fetchImpl;
   if (typeof fetchFn !== 'function') {
     throw new Error('Fetch implementation is unavailable');
@@ -101,7 +104,11 @@ async function qdrantRequest(clientCfg, method, path, body = undefined, options 
       err.code = 'QdrantApiError';
       err.responseBody = text.slice(0, 300);
       if (!RETRYABLE_STATUS_CODES.has(res.status) || attempt === maxRetries) {
-        throw err;
+        throw annotateExternalError(err, {
+          failureStage,
+          serviceHost,
+          retryAttempt: attempt,
+        });
       }
       lastError = err;
     } catch (err) {
@@ -109,13 +116,26 @@ async function qdrantRequest(clientCfg, method, path, body = undefined, options 
       if (err.name === 'AbortError') {
         err.code = 'QdrantRequestTimeout';
         err.message = `Qdrant request timed out after ${timeoutMs}ms`;
-        throw err;
+        if (attempt === maxRetries) {
+          throw annotateExternalError(err, {
+            failureStage,
+            serviceHost,
+            retryAttempt: attempt,
+          });
+        }
+        lastError = err;
+      } else {
+        const isRetryable = err.code === 'QdrantApiError' ? RETRYABLE_STATUS_CODES.has(err.status) : true;
+        if (!isRetryable || attempt === maxRetries) {
+          throw annotateExternalError(err, {
+            failureStage,
+            serviceHost,
+            retryAttempt: attempt,
+            defaultCode: 'QdrantNetworkError',
+          });
+        }
+        lastError = err;
       }
-      const isRetryable = err.code === 'QdrantApiError' ? RETRYABLE_STATUS_CODES.has(err.status) : true;
-      if (!isRetryable || attempt === maxRetries) {
-        throw err;
-      }
-      lastError = err;
     }
     await sleep(baseDelayMs * Math.pow(2, attempt));
   }
@@ -352,7 +372,7 @@ async function countVersionPoints({ repositoryId, ragVersionId }, options = {}) 
       },
       exact: true,
     },
-    options
+    { ...options, failureStage: options.failureStage || 'qdrant_verification' }
   );
 
   const data = await res.json();

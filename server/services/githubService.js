@@ -44,6 +44,7 @@ function resetOctokit() {
 const config = require('../config');
 const logger = require('../utils/logger');
 const { getRateLimiter } = require('../utils/pQueueAdapter');
+const { annotateExternalError } = require('../utils/ragErrorDiagnostics');
 
 // Repository limits (as approved)
 const MAX_TREE_ENTRIES = 5000;
@@ -182,8 +183,13 @@ async function githubRequest(fn, args = [], attempt = 1) {
     return githubRequest(fn, args, attempt + 1);
   }
 
-  // Non-retryable error
-  throw error;
+  // Non-retryable or retries exhausted
+  throw annotateExternalError(error, {
+    failureStage: 'github_fetch',
+    serviceHost: 'api.github.com',
+    retryAttempt: attempt,
+    defaultCode: !status ? 'GithubNetworkError' : undefined,
+  });
 }
 
 async function verifyRepoExists(owner, repo) {
