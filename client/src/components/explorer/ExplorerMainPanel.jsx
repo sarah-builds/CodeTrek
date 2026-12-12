@@ -69,7 +69,9 @@ const ExplorerMainPanel = ({
   repoId,
   repoName,
   ragStatus,
+  ragStage,
   ragErrorCode,
+  ragRetryAfter,
   activeRagVersionId,
   pendingRagVersionId,
   ragIndexedAt,
@@ -175,7 +177,9 @@ const ExplorerMainPanel = ({
             repoId={repoId}
             repoName={repoName}
             ragStatus={ragStatus}
+            ragStage={ragStage}
             ragErrorCode={ragErrorCode}
+            ragRetryAfter={ragRetryAfter}
             activeRagVersionId={activeRagVersionId}
             pendingRagVersionId={pendingRagVersionId}
             ragIndexedAt={ragIndexedAt}

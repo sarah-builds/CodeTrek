@@ -120,6 +120,7 @@ class AnalysisWorkerPool {
     const onMessage = (msg) => {
       clearTimeout(timeoutId);
       worker.removeListener('message', onMessage);
+      worker.removeListener('error', onError);
       task.cleanup();
       if (msg.error) {
         task.reject(new Error(msg.error.message));
@@ -132,6 +133,7 @@ class AnalysisWorkerPool {
     const onError = (err) => {
       clearTimeout(timeoutId);
       worker.removeListener('error', onError);
+      worker.removeListener('message', onMessage);
       task.cleanup();
       task.reject(err);
       this.busyWorkers.delete(worker);

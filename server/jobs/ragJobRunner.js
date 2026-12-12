@@ -21,6 +21,8 @@ const Repository = require('../models/Repository');
 const RagJob = require('../models/RagJob');
 const { chunkRepositoryActiveVersion } = require('../services/codeChunkingService');
 const { embedTexts } = require('../services/geminiEmbeddingService');
+const { getEmbeddingProvider } = require('../services/embeddingProvider');
+const { getCachedVectors, setCachedVectors, buildCacheKey } = require('../services/embeddingCacheService');
 const {
   ensureCollection,
   upsertChunks,
@@ -36,7 +38,12 @@ const enqueuePromises = new Map(); // repoId -> Promise
 const repoJobIndex = new Map(); // repoId -> Set<jobId>
 
 function isRagConfigured() {
-  return Boolean(config.geminiApiKey && config.qdrantUrl);
+  if (!config.qdrantUrl) return false;
+  try {
+    return getEmbeddingProvider().isConfigured();
+  } catch (_) {
+    return Boolean(config.geminiApiKey);
+  }
 }
 
 function buildRagVersionId(analysisVersionId, indexVersionId) {
@@ -78,13 +85,17 @@ async function createAndEnqueueRagJob(context, options = {}) {
     const ragVersionId = options.ragVersionId || buildRagVersionId(analysisVersionId, indexVersionId);
 
     // If a different RAG job is currently active/queued for this repo, cancel it first
+    // Pass skipEnqueueAwait: true so we do not deadlock awaiting our own outerPromise.
     const existingActive = await RagJob.findOne({
       repositoryId,
       status: { $in: ['queued', 'running'] },
       ragVersionId: { $ne: ragVersionId },
     });
     if (existingActive) {
-      await cancelRagJobForRepository(repositoryId, { skipRepoStatusUpdate: true });
+      await cancelRagJobForRepository(repositoryId, {
+        skipRepoStatusUpdate: true,
+        skipEnqueueAwait: true,
+      });
     }
 
     let job = await RagJob.findOne({ repositoryId, ragVersionId });
@@ -110,6 +121,15 @@ async function createAndEnqueueRagJob(context, options = {}) {
       return job._id;
     }
 
+    const provider = options.embeddingProvider
+      ? getEmbeddingProvider({
+          provider: options.embeddingProvider,
+          model: options.embeddingModel,
+          dimensions: options.embeddingDimensions,
+        })
+      : getEmbeddingProvider();
+    const collectionName = options.qdrantOptions?.collectionName || config.qdrantCollection;
+
     if (!job) {
       job = await RagJob.create({
         repositoryId,
@@ -118,6 +138,10 @@ async function createAndEnqueueRagJob(context, options = {}) {
         analysisVersionId,
         indexVersionId,
         commitSha: commitSha || null,
+        embeddingProvider: provider.name,
+        embeddingModel: provider.model,
+        embeddingDimensions: provider.dimensions,
+        qdrantCollection: collectionName,
         status: 'queued',
       });
     } else {
@@ -127,6 +151,10 @@ async function createAndEnqueueRagJob(context, options = {}) {
           $set: {
             status: 'queued',
             commitSha: commitSha || null,
+            embeddingProvider: provider.name,
+            embeddingModel: provider.model,
+            embeddingDimensions: provider.dimensions,
+            qdrantCollection: collectionName,
             errorCode: null,
             errorMessage: null,
             completedAt: null,
@@ -142,6 +170,7 @@ async function createAndEnqueueRagJob(context, options = {}) {
         $set: {
           pendingRagVersionId: ragVersionId,
           ragStatus: 'queued',
+          ragStage: 'queued',
           ragError: null,
           ragErrorCode: null,
         },
@@ -156,6 +185,11 @@ async function createAndEnqueueRagJob(context, options = {}) {
       });
       return null;
     }
+
+    logger.info(
+      { repositoryId: repoKey, ragVersionId, jobId: String(job._id) },
+      'RAG job persisted'
+    );
 
     const enqueuePromise = enqueueRagJob({
       jobId: job._id,
@@ -204,6 +238,17 @@ async function enqueueRagJob(context) {
   const queue = await getRagQueue();
   const jobPromise = queue.add(() => _runWithErrorHandling(context, controller.signal));
   ragPromises.set(jobIdStr, jobPromise);
+
+  logger.info(
+    {
+      repositoryId: repoKey,
+      ragVersionId: context.ragVersionId,
+      jobId: jobIdStr,
+      queueSize: queue.size,
+      queuePending: queue.pending,
+    },
+    'RAG job enqueued'
+  );
 
   jobPromise.finally(() => {
     ragControllers.delete(jobIdStr);
@@ -258,8 +303,10 @@ async function _runWithErrorHandling(context, abortSignal) {
       {
         $set: {
           ragStatus: 'failed',
+          ragStage: diag.failureStage || 'failed',
           ragError: diag.errorMessage,
           ragErrorCode: resolvedCode,
+          ragRetryAfter: err.retryAfterDate || null,
         },
         $unset: { pendingRagVersionId: '' },
       }
@@ -282,10 +329,18 @@ async function _executeRagJob(context, abortSignal, stageTracker = { stage: 'git
 
   const ensureCollectionFn = options.ensureCollection || ensureCollection;
   const chunkFn = options.chunkRepositoryActiveVersion || chunkRepositoryActiveVersion;
-  const embedFn = options.embedTexts || embedTexts;
+  const provider = getEmbeddingProvider({
+    provider: options.embeddingProvider,
+    model: options.embeddingModel,
+    dimensions: options.embeddingDimensions,
+  });
+  const embedFn = options.embedTexts || ((texts, opts) => provider.embedDocuments(texts, opts));
   const upsertFn = options.upsertChunks || upsertChunks;
   const countFn = options.countVersionPoints || countVersionPoints;
   const deleteVersionFn = options.deleteVersionPoints || deleteVersionPoints;
+  const collectionName = options.qdrantOptions?.collectionName || config.qdrantCollection;
+  const qdrantOpts = { ...(options.qdrantOptions || {}), collectionName };
+  const cacheTask = provider.name === 'jina' ? 'retrieval.passage' : 'RETRIEVAL_DOCUMENT';
 
   const checkAborted = async () => {
     if (abortSignal.aborted) {
@@ -316,16 +371,21 @@ async function _executeRagJob(context, abortSignal, stageTracker = { stage: 'git
   });
   await Repository.findOneAndUpdate(
     { _id: repositoryId, pendingRagVersionId: ragVersionId, deletionRequestedAt: { $exists: false } },
-    { $set: { ragStatus: 'running' } }
+    { $set: { ragStatus: 'running', ragStage: 'qdrant_upsert' } }
+  );
+  logger.info(
+    { repositoryId: String(repositoryId), ragVersionId, jobId: String(jobId) },
+    'RAG execution started'
   );
 
   // 1. Ensure Qdrant collection exists and matches configured dimensions
   stageTracker.stage = 'qdrant_upsert';
-  await ensureCollectionFn(options.qdrantOptions || {});
+  await ensureCollectionFn({ ...qdrantOpts, vectorSize: provider.dimensions });
   await checkAborted();
 
   // 2. Chunk repository using exact published version and blob SHAs
   stageTracker.stage = 'github_fetch';
+  await Repository.updateOne({ _id: repositoryId, pendingRagVersionId: ragVersionId }, { $set: { ragStage: 'github_fetch' } });
   const chunkResult = await chunkFn(repositoryId, {
     analysisVersionId,
     indexVersionId,
@@ -349,20 +409,97 @@ async function _executeRagJob(context, abortSignal, stageTracker = { stage: 'git
   for (let i = 0; i < chunks.length; i += batchSize) {
     await checkAborted();
     const batch = chunks.slice(i, i + batchSize);
-    const texts = batch.map((c) => c.content);
-    stageTracker.stage = 'gemini_embedding';
-    const vectors = await embedFn(texts, {
-      taskType: 'RETRIEVAL_DOCUMENT',
-      signal: abortSignal,
-      ...(options.embedOptions || {}),
-    });
+
+    let vectors;
+    if (options.useCache !== false) {
+      const cachedMap = await getCachedVectors({
+        items: batch,
+        provider: provider.name,
+        model: provider.model,
+        dimensions: provider.dimensions,
+        task: cacheTask,
+      });
+
+      const missIndices = [];
+      const missTexts = [];
+      vectors = new Array(batch.length);
+
+      batch.forEach((c, idx) => {
+        const { cacheKey } = buildCacheKey({
+          content: c.content,
+          contentHash: c.contentHash,
+          provider: provider.name,
+          model: provider.model,
+          dimensions: provider.dimensions,
+          task: cacheTask,
+        });
+        const hitVec = cachedMap.get(cacheKey);
+        if (hitVec) {
+          vectors[idx] = hitVec;
+        } else {
+          missIndices.push(idx);
+          missTexts.push(c.content);
+        }
+      });
+
+      if (missTexts.length > 0) {
+        stageTracker.stage = 'gemini_embedding';
+        await Repository.updateOne({ _id: repositoryId, pendingRagVersionId: ragVersionId }, { $set: { ragStage: 'gemini_embedding' } });
+        const missVectors = await embedFn(missTexts, {
+          taskType: 'RETRIEVAL_DOCUMENT',
+          signal: abortSignal,
+          onQuotaWait: async () => {
+            stageTracker.stage = 'quota_wait';
+            await Repository.updateOne(
+              { _id: repositoryId, pendingRagVersionId: ragVersionId },
+              { $set: { ragStage: 'quota_wait' } }
+            );
+          },
+          ...(options.embedOptions || {}),
+        });
+
+        const toCache = [];
+        missIndices.forEach((origIdx, mIdx) => {
+          vectors[origIdx] = missVectors[mIdx];
+          toCache.push({
+            content: batch[origIdx].content,
+            contentHash: batch[origIdx].contentHash,
+            vector: missVectors[mIdx],
+          });
+        });
+        await setCachedVectors({
+          entries: toCache,
+          provider: provider.name,
+          model: provider.model,
+          dimensions: provider.dimensions,
+          task: cacheTask,
+        });
+      }
+    } else {
+      const texts = batch.map((c) => c.content);
+      stageTracker.stage = 'gemini_embedding';
+      await Repository.updateOne({ _id: repositoryId, pendingRagVersionId: ragVersionId }, { $set: { ragStage: 'gemini_embedding' } });
+      vectors = await embedFn(texts, {
+        taskType: 'RETRIEVAL_DOCUMENT',
+        signal: abortSignal,
+        onQuotaWait: async () => {
+          stageTracker.stage = 'quota_wait';
+          await Repository.updateOne(
+            { _id: repositoryId, pendingRagVersionId: ragVersionId },
+            { $set: { ragStage: 'quota_wait' } }
+          );
+        },
+        ...(options.embedOptions || {}),
+      });
+    }
 
     totalEmbedded += vectors.length;
     await checkAborted();
 
     const pairs = batch.map((chunk, idx) => ({ chunk, vector: vectors[idx] }));
     stageTracker.stage = 'qdrant_upsert';
-    const upsertRes = await upsertFn(pairs, options.qdrantOptions || {});
+    await Repository.updateOne({ _id: repositoryId, pendingRagVersionId: ragVersionId }, { $set: { ragStage: 'qdrant_upsert' } });
+    const upsertRes = await upsertFn(pairs, qdrantOpts);
     totalUpserted += upsertRes.upsertedCount ?? pairs.length;
 
     await RagJob.findByIdAndUpdate(jobId, {
@@ -376,9 +513,10 @@ async function _executeRagJob(context, abortSignal, stageTracker = { stage: 'git
   // 4. Verify vectors were actually indexed in Qdrant before publishing
   if (chunks.length > 0) {
     stageTracker.stage = 'qdrant_verification';
+    await Repository.updateOne({ _id: repositoryId, pendingRagVersionId: ragVersionId }, { $set: { ragStage: 'qdrant_verification' } });
     const indexedCount = await countFn(
       { repositoryId, ragVersionId },
-      options.qdrantOptions || {}
+      qdrantOpts
     );
     if (indexedCount < chunks.length) {
       const err = new Error(
@@ -401,13 +539,19 @@ async function _executeRagJob(context, abortSignal, stageTracker = { stage: 'git
     {
       $set: {
         ragStatus: 'completed',
+        ragStage: 'completed',
         activeRagVersionId: ragVersionId,
         activeRagAnalysisVersionId: analysisVersionId,
         activeRagIndexVersionId: indexVersionId,
         activeRagCommitSha: commitSha || null,
+        activeRagEmbeddingProvider: provider.name,
+        activeRagEmbeddingModel: provider.model,
+        activeRagEmbeddingDimensions: provider.dimensions,
+        activeRagCollection: collectionName,
         ragIndexedAt: new Date(),
         ragError: null,
         ragErrorCode: null,
+        ragRetryAfter: null,
       },
       $unset: { pendingRagVersionId: '' },
     },
@@ -511,7 +655,7 @@ async function cancelRagJobForRepository(repositoryId, opts = {}) {
   }
 
   const enqueueOp = enqueuePromises.get(repoKey);
-  if (enqueueOp) {
+  if (enqueueOp && !opts.skipEnqueueAwait) {
     try { await enqueueOp; } catch (_) {}
   }
 
@@ -551,16 +695,50 @@ async function cancelRagJobForRepository(repositoryId, opts = {}) {
 
 /**
  * Recover any queued/running RagJob records orphaned by a previous server restart.
- * Marks them failed (ProcessInterrupted) without deleting any published activeRagVersionId.
+ * - Orphaned `queued` jobs for valid non-deleting repos are re-enqueued into ragQueue.
+ * - Orphaned `running` jobs are marked failed (ProcessInterrupted) without deleting any published activeRagVersionId.
  */
-async function recoverInterruptedRagJobs() {
-  const staleJobs = await RagJob.find({ status: { $in: ['queued', 'running'] } });
+async function recoverInterruptedRagJobs(options = {}) {
+  const staleJobs = await RagJob.find({ status: { $in: ['queued', 'running'] } }).sort({ createdAt: 1 });
   let recoveredCount = 0;
 
   for (const job of staleJobs) {
     const jobIdStr = String(job._id);
     const repoKey = String(job.repositoryId);
     if (ragPromises.has(jobIdStr) || enqueuePromises.has(repoKey)) {
+      continue;
+    }
+
+    const repo = await Repository.findById(job.repositoryId).select(
+      'activeRagVersionId pendingRagVersionId deletionRequestedAt'
+    );
+
+    if (
+      job.status === 'queued' &&
+      repo &&
+      !repo.deletionRequestedAt &&
+      (isRagConfigured() || options.force)
+    ) {
+      await Repository.updateOne(
+        { _id: job.repositoryId, deletionRequestedAt: { $exists: false } },
+        { $set: { pendingRagVersionId: job.ragVersionId, ragStatus: 'queued', ragStage: 'queued' } }
+      );
+      const p = enqueueRagJob({
+        jobId: job._id,
+        repositoryId: job.repositoryId,
+        ragVersionId: job.ragVersionId,
+        analysisVersionId: job.analysisVersionId,
+        indexVersionId: job.indexVersionId,
+        commitSha: job.commitSha || null,
+        options,
+      });
+      p.catch((err) => {
+        logger.error(
+          { repositoryId: repoKey, ragVersionId: job.ragVersionId, error: err.message },
+          'Recovered queued RAG job failed'
+        );
+      });
+      recoveredCount += 1;
       continue;
     }
 
@@ -573,13 +751,13 @@ async function recoverInterruptedRagJobs() {
       },
     });
 
-    const repo = await Repository.findById(job.repositoryId).select('activeRagVersionId pendingRagVersionId');
     if (repo && repo.pendingRagVersionId === job.ragVersionId) {
       await Repository.updateOne(
         { _id: job.repositoryId, pendingRagVersionId: job.ragVersionId },
         {
           $set: {
             ragStatus: repo.activeRagVersionId ? 'completed' : 'failed',
+            ragStage: 'failed',
             ragErrorCode: 'ProcessInterrupted',
             ragError: 'Background job interrupted by server restart',
           },

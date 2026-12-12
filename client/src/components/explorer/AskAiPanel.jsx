@@ -1,6 +1,6 @@
 // client/src/components/explorer/AskAiPanel.jsx
 import React, { useState } from 'react';
-import { askRepository } from '../../api/repositories';
+import { askRepository, askRepositoryStream } from '../../api/repositories';
 
 const EXAMPLE_QUESTIONS = [
   'What is the main entry point of this repository?',
@@ -60,7 +60,9 @@ const AskAiPanel = ({
   repoId,
   repoName,
   ragStatus = 'none',
+  ragStage = null,
   ragErrorCode = null,
+  ragRetryAfter = null,
   activeRagVersionId = null,
   pendingRagVersionId = null,
   ragIndexedAt = null,
@@ -76,35 +78,56 @@ const AskAiPanel = ({
 
   const trimmed = question.trim();
   const isTooLong = trimmed.length > 500;
-  const canSubmit = !loading && trimmed.length > 0 && !isTooLong;
+  const ragReady = Boolean(activeRagVersionId);
+  const canSubmit = ragReady && !loading && trimmed.length > 0 && !isTooLong;
 
   const submitQuestion = async (rawText) => {
     const text = (rawText ?? question).trim();
-    if (!text || text.length > 500 || loading) return;
+    if (!ragReady || !text || text.length > 500 || loading) return;
 
     const userMsg = {
       id: `user-${Date.now()}`,
       role: 'user',
       content: text,
     };
+    const streamId = `assistant-${Date.now()}`;
 
-    setMessages((prev) => [...prev, userMsg]);
+    setMessages((prev) => [...prev, userMsg, { id: streamId, role: 'assistant', content: '', citations: [], streaming: true }]);
     setQuestion('');
     setError('');
     setLoading(true);
 
     try {
-      const data = await askRepository(repoId, text);
-      const aiMsg = {
-        id: `assistant-${Date.now()}`,
-        role: 'assistant',
-        content: data?.answer || '',
-        citations: Array.isArray(data?.citations) ? data.citations : [],
-        insufficientContext: Boolean(data?.insufficientContext),
-        ragVersionId: data?.ragVersionId || null,
-      };
-      setMessages((prev) => [...prev, aiMsg]);
+      let data;
+      try {
+        data = await askRepositoryStream(repoId, text, {
+          onDelta: (delta) => {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === streamId ? { ...m, content: (m.content || '') + delta } : m))
+            );
+          },
+        });
+      } catch (streamErr) {
+        if (streamErr?.response) throw streamErr;
+        data = await askRepository(repoId, text);
+      }
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === streamId
+            ? {
+                ...m,
+                content: data?.answer || m.content || '',
+                citations: Array.isArray(data?.citations) ? data.citations : [],
+                insufficientContext: Boolean(data?.insufficientContext),
+                ragVersionId: data?.ragVersionId || null,
+                streaming: false,
+              }
+            : m
+        )
+      );
     } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== streamId));
       setError(formatAskError(err));
     } finally {
       setLoading(false);
@@ -127,6 +150,7 @@ const AskAiPanel = ({
               style={{ fontSize: '0.68rem' }}
             >
               RAG: {ragStatus || 'none'}
+              {ragStatus === 'running' && ragStage ? ` (${ragStage === 'quota_wait' ? 'waiting for Gemini quota' : ragStage})` : ''}
             </span>
             {activeRagVersionId && (
               <span className="small ct-muted ct-mono">
@@ -172,15 +196,25 @@ const AskAiPanel = ({
 
       {!activeRagVersionId && (
         <div className="alert alert-secondary py-2 px-3 small mb-0">
-          {ragStatus === 'running' || ragStatus === 'queued'
-            ? `RAG indexing is currently ${ragStatus}${
+          {ragStatus === 'queued'
+            ? `RAG job is queued and waiting for the background worker${
                 pendingRagVersionId ? ` (${pendingRagVersionId.slice(0, 8)})` : ''
-              }. Ask AI will be ready once embeddings finish.`
-            : ragStatus === 'failed'
-              ? `RAG indexing failed${ragErrorCode ? ` (${ragErrorCode})` : ''}. No published RAG version is available yet.`
-              : ragStatus === 'skipped'
-                ? 'RAG indexing was skipped because Gemini or Qdrant is not configured.'
-                : 'RAG indexing has not been published for this repository yet.'}
+              }.`
+            : ragStatus === 'running'
+              ? ragStage === 'quota_wait'
+                ? 'RAG indexing is waiting for the Gemini free-tier token quota window to recover...'
+                : `RAG indexing is running (stage: ${ragStage || 'processing'})${
+                    pendingRagVersionId ? ` (${pendingRagVersionId.slice(0, 8)})` : ''
+                  }. Ask AI will be ready once embeddings finish.`
+              : ragStatus === 'failed'
+                ? ragErrorCode === 'EMBEDDING_DAILY_QUOTA'
+                  ? `Daily embedding quota reached (${ragErrorCode}).${
+                      ragRetryAfter ? ` Retry after ${new Date(ragRetryAfter).toLocaleString()}.` : ' Please retry after quota resets.'
+                    }`
+                  : `RAG indexing failed${ragErrorCode ? ` (${ragErrorCode})` : ''}. No published RAG version is available yet.`
+                : ragStatus === 'skipped'
+                  ? 'RAG indexing was skipped because Gemini or Qdrant is not configured.'
+                  : 'RAG indexing has not been published for this repository yet.'}
         </div>
       )}
 
@@ -199,7 +233,7 @@ const AskAiPanel = ({
                   key={example}
                   type="button"
                   className="btn btn-sm btn-outline-info text-start"
-                  disabled={loading}
+                  disabled={!ragReady || loading}
                   onClick={() => submitQuestion(example)}
                 >
                   {example}
@@ -282,11 +316,11 @@ const AskAiPanel = ({
           <input
             type="text"
             className="form-control form-control-sm bg-dark text-light border-secondary"
-            placeholder="Ask a question about this repository..."
+            placeholder={ragReady ? 'Ask a question about this repository...' : 'Ask AI is disabled until RAG indexing completes'}
             aria-label="Ask a question about this repository"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            disabled={loading}
+            disabled={!ragReady || loading}
           />
           <button
             type="submit"

@@ -152,8 +152,12 @@ async function getRepository(req, res) {
     indexingError: repo.indexingError,
     indexedAt: repo.indexedAt,
     ragStatus: repo.ragStatus || 'none',
+    ragStage: repo.ragStage || null,
     ragErrorCode: repo.ragErrorCode || null,
+    ragRetryAfter: repo.ragRetryAfter || null,
     activeRagVersionId: repo.activeRagVersionId || null,
+    activeRagEmbeddingProvider: repo.activeRagEmbeddingProvider || null,
+    activeRagEmbeddingModel: repo.activeRagEmbeddingModel || null,
     pendingRagVersionId: repo.pendingRagVersionId || null,
     ragIndexedAt: repo.ragIndexedAt || null,
   });

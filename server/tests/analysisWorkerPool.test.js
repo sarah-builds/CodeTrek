@@ -124,4 +124,22 @@ describe('AnalysisWorkerPool – error and exit handling', () => {
     await expect(pool.analyseFileInWorker(src, 'a.js', known)).rejects.toThrow('Worker exited');
     await pool.close();
   });
+
+  test('does not leak error listeners across >10 reused worker tasks', async () => {
+    const singlePool = new AnalysisWorkerPool({ maxWorkers: 1, timeoutMs: 3000 });
+    try {
+      for (let i = 0; i < 15; i++) {
+        const res = await singlePool.analyseFileInWorker(
+          `function f${i}() { return ${i}; }`,
+          `f${i}.js`,
+          makeKnownSet(`f${i}.js`)
+        );
+        expect(res.symbols[0].name).toBe(`f${i}`);
+      }
+      expect(singlePool.idleWorkers).toHaveLength(1);
+      expect(singlePool.idleWorkers[0].listenerCount('error')).toBe(1);
+    } finally {
+      await singlePool.close();
+    }
+  });
 });

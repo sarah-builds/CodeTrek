@@ -450,7 +450,9 @@ const CodebaseExplorer = () => {
               repoId={id}
               repoName={repo?.name}
               ragStatus={repo?.ragStatus}
+              ragStage={repo?.ragStage}
               ragErrorCode={repo?.ragErrorCode}
+              ragRetryAfter={repo?.ragRetryAfter}
               activeRagVersionId={repo?.activeRagVersionId}
               pendingRagVersionId={repo?.pendingRagVersionId}
               ragIndexedAt={repo?.ragIndexedAt}
