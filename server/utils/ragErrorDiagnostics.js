@@ -42,6 +42,7 @@ function extractSafeErrorDiagnostics(err, fallbackStage = null) {
   const cause = err?.cause && typeof err.cause === 'object' ? err.cause : null;
   return {
     failureStage: err?.failureStage || fallbackStage || null,
+    httpStatus: typeof err?.status === 'number' ? err.status : null,
     errorName: err?.name || 'Error',
     errorMessage: err?.message || 'Unknown error',
     errorCode: err?.code || null,
@@ -50,6 +51,7 @@ function extractSafeErrorDiagnostics(err, fallbackStage = null) {
     causeCode: cause?.code || null,
     retryAttempt: typeof err?.retryAttempt === 'number' ? err.retryAttempt : null,
     serviceHost: err?.serviceHost || null,
+    ...(err?.googleError ? { googleError: err.googleError } : {}),
   };
 }
 

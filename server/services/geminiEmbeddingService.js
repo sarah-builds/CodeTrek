@@ -73,6 +73,93 @@ function parseRetryAfterMs(headerValue) {
   return null;
 }
 
+function parseGoogleRetryDelayMs(retryDelay) {
+  if (!retryDelay || typeof retryDelay !== 'string') return null;
+  const match = retryDelay.trim().match(/^(\d+(?:\.\d+)?)s$/i);
+  if (!match) return null;
+  const sec = Number(match[1]);
+  return Number.isFinite(sec) && sec >= 0 ? Math.round(sec * 1000) : null;
+}
+
+/**
+ * Safely extract structured diagnostic fields from a non-2xx Google error response
+ * without retaining or logging the full raw response body or any secrets.
+ */
+function parseGoogleErrorResponse(bodyText, httpStatus, retryAfterHeader = null) {
+  const result = {
+    httpStatus,
+    message: null,
+    status: null,
+    reasons: [],
+    quotaMetric: null,
+    quotaId: null,
+    quotaLimit: null,
+    quotaDimensions: null,
+    retryDelay: null,
+    retryAfter: retryAfterHeader || null,
+  };
+
+  if (!bodyText || typeof bodyText !== 'string') {
+    return result;
+  }
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(bodyText);
+  } catch (_) {
+    // Non-JSON error body: keep only a bounded safe summary, never full raw body
+    result.message = bodyText.trim().slice(0, 200) || null;
+    return result;
+  }
+
+  const root = Array.isArray(parsed) ? parsed[0] : parsed;
+  const errObj = root?.error && typeof root.error === 'object' ? root.error : root;
+  if (!errObj || typeof errObj !== 'object') {
+    return result;
+  }
+
+  if (typeof errObj.message === 'string') {
+    result.message = errObj.message.slice(0, 300);
+  }
+  if (typeof errObj.status === 'string') {
+    result.status = errObj.status;
+  }
+
+  const details = Array.isArray(errObj.details) ? errObj.details : [];
+  for (const detail of details) {
+    if (!detail || typeof detail !== 'object') continue;
+    if (typeof detail.reason === 'string' && detail.reason) {
+      result.reasons.push(detail.reason);
+    }
+    if (typeof detail.retryDelay === 'string' && !result.retryDelay) {
+      result.retryDelay = detail.retryDelay;
+    }
+
+    const violations = Array.isArray(detail.violations) ? detail.violations : [detail];
+    for (const v of violations) {
+      if (!v || typeof v !== 'object') continue;
+      if (typeof v.reason === 'string' && v.reason && !result.reasons.includes(v.reason)) {
+        result.reasons.push(v.reason);
+      }
+      if (typeof v.quotaMetric === 'string' && !result.quotaMetric) {
+        result.quotaMetric = v.quotaMetric;
+      }
+      if (typeof v.quotaId === 'string' && !result.quotaId) {
+        result.quotaId = v.quotaId;
+      }
+      const limit = v.quotaLimit ?? v.quotaValue;
+      if (limit !== undefined && limit !== null && result.quotaLimit === null) {
+        result.quotaLimit = String(limit);
+      }
+      if (v.quotaDimensions && typeof v.quotaDimensions === 'object' && !result.quotaDimensions) {
+        result.quotaDimensions = v.quotaDimensions;
+      }
+    }
+  }
+
+  return result;
+}
+
 /**
  * Execute a fetch request with bounded exponential backoff retries, jitter,
  * Retry-After support, and a fresh AbortController + timeout per attempt.
@@ -111,6 +198,7 @@ async function fetchWithRetry(url, init, options = {}) {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     let retryAfterHeader = null;
+    let googleRetryDelay = null;
     try {
       const res = await fetchImpl(url, { ...init, signal: controller.signal });
       if (res.ok) {
@@ -119,10 +207,15 @@ async function fetchWithRetry(url, init, options = {}) {
 
       retryAfterHeader = typeof res.headers?.get === 'function' ? res.headers.get('retry-after') : null;
       const bodyText = typeof res.text === 'function' ? await res.text() : '';
-      const err = new Error(`Gemini embedding request failed with status ${res.status}`);
+      const googleError = parseGoogleErrorResponse(bodyText, res.status, retryAfterHeader);
+      googleRetryDelay = googleError.retryDelay;
+
+      const statusSuffix = googleError.status ? ` (${googleError.status})` : '';
+      const msgSuffix = googleError.message ? `: ${googleError.message}` : '';
+      const err = new Error(`Gemini embedding request failed with status ${res.status}${statusSuffix}${msgSuffix}`);
       err.status = res.status;
       err.code = 'GeminiApiError';
-      err.responseBody = bodyText.slice(0, 300);
+      err.googleError = googleError;
 
       if (!RETRYABLE_STATUS_CODES.has(res.status) || attempt === maxRetries) {
         throw annotateExternalError(err, {
@@ -177,7 +270,7 @@ async function fetchWithRetry(url, init, options = {}) {
 
     let delay = 0;
     if (baseDelayMs > 0) {
-      const retryAfterMs = parseRetryAfterMs(retryAfterHeader);
+      const retryAfterMs = parseRetryAfterMs(retryAfterHeader) ?? parseGoogleRetryDelayMs(googleRetryDelay);
       if (retryAfterMs !== null) {
         delay = Math.min(retryAfterMs, maxRetryDelayMs);
       } else {
@@ -279,6 +372,7 @@ module.exports = {
   embedTexts,
   embedText,
   validateEmbeddingVector,
+  parseGoogleErrorResponse,
   MAX_GEMINI_BATCH_SIZE,
   DEFAULT_BATCH_SIZE,
 };
