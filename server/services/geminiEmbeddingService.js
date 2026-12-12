@@ -15,12 +15,20 @@
 
 const config = require('../config');
 const { extractSafeHost, annotateExternalError } = require('../utils/ragErrorDiagnostics');
+const {
+  getSharedGeminiTokenLimiter,
+  estimateTokens,
+  splitTextToMaxTokens,
+  sleepWithSignal,
+  DEFAULT_MAX_INPUT_TOKENS,
+} = require('../utils/geminiTokenLimiter');
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const MAX_GEMINI_BATCH_SIZE = 100;
-const DEFAULT_BATCH_SIZE = 50;
-const DEFAULT_MAX_RETRIES = 3;
-const DEFAULT_BASE_DELAY_MS = 300;
+const DEFAULT_BATCH_SIZE = 20;
+const DEFAULT_MAX_BATCH_TOKENS = 4000;
+const DEFAULT_MAX_RETRIES = 5;
+const DEFAULT_BASE_DELAY_MS = 1000;
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
 
 function sleep(ms) {
@@ -58,7 +66,7 @@ function validateEmbeddingVector(vector, expectedDimensions) {
   return vector;
 }
 
-const DEFAULT_MAX_RETRY_DELAY_MS = 15000;
+const DEFAULT_MAX_RETRY_DELAY_MS = 65000;
 
 function parseRetryAfterMs(headerValue) {
   if (!headerValue) return null;
@@ -278,15 +286,94 @@ async function fetchWithRetry(url, init, options = {}) {
         const jitter = Math.floor(Math.random() * Math.min(250, Math.max(1, baseDelayMs)));
         delay = Math.min(exp + jitter, maxRetryDelayMs);
       }
+      if (lastError?.status === 429 && options.tokenLimiter) {
+        options.tokenLimiter.recordCooldown(delay);
+      }
     }
-    await sleep(delay);
+    await sleepWithSignal(delay, externalSignal);
   }
 
   throw lastError;
 }
 
+function averageAndNormalizeVectors(vectors, dimensions) {
+  if (vectors.length === 1) return vectors[0];
+  const avg = new Array(dimensions).fill(0);
+  for (const vec of vectors) {
+    for (let i = 0; i < dimensions; i++) {
+      avg[i] += vec[i];
+    }
+  }
+  let normSq = 0;
+  for (let i = 0; i < dimensions; i++) {
+    avg[i] /= vectors.length;
+    normSq += avg[i] * avg[i];
+  }
+  const norm = Math.sqrt(normSq);
+  if (norm > 0) {
+    for (let i = 0; i < dimensions; i++) {
+      avg[i] /= norm;
+    }
+  }
+  return avg;
+}
+
 /**
- * Generate embeddings for an array of texts using bounded batching.
+ * Split texts into token-bounded batches, ensuring each individual segment
+ * does not exceed maxInputTokens (2,048) without truncating source content,
+ * and each batch stays within both maxBatchSize and maxBatchTokens.
+ */
+function splitIntoTokenBoundedBatches(texts, options = {}) {
+  const maxBatchSize = Math.max(
+    1,
+    Math.min(options.batchSize || DEFAULT_BATCH_SIZE, MAX_GEMINI_BATCH_SIZE)
+  );
+  const maxInputTokens = Math.max(1, options.maxInputTokens || DEFAULT_MAX_INPUT_TOKENS);
+  const maxBatchTokens = Math.max(maxInputTokens, options.maxBatchTokens || DEFAULT_MAX_BATCH_TOKENS);
+
+  const batches = [];
+  let currentTexts = [];
+  let currentSourceIndices = [];
+  let currentTokens = 0;
+
+  texts.forEach((rawText, sourceIndex) => {
+    const segments = splitTextToMaxTokens(String(rawText ?? ''), maxInputTokens);
+    for (const seg of segments) {
+      const textTokens = estimateTokens(seg);
+      const wouldExceedCount = currentTexts.length >= maxBatchSize;
+      const wouldExceedTokens = currentTexts.length > 0 && currentTokens + textTokens > maxBatchTokens;
+
+      if (wouldExceedCount || wouldExceedTokens) {
+        batches.push({
+          texts: currentTexts,
+          sourceIndices: currentSourceIndices,
+          estimatedTokens: currentTokens,
+        });
+        currentTexts = [];
+        currentSourceIndices = [];
+        currentTokens = 0;
+      }
+
+      currentTexts.push(seg);
+      currentSourceIndices.push(sourceIndex);
+      currentTokens += textTokens;
+    }
+  });
+
+  if (currentTexts.length > 0) {
+    batches.push({
+      texts: currentTexts,
+      sourceIndices: currentSourceIndices,
+      estimatedTokens: currentTokens,
+    });
+  }
+
+  return batches;
+}
+
+/**
+ * Generate embeddings for an array of texts using token-aware rate limiting
+ * and bounded batching.
  *
  * @param {string[]} texts
  * @param {object} [options]
@@ -307,54 +394,58 @@ async function embedTexts(texts, options = {}) {
 
   const model = options.model || config.geminiEmbeddingModel || 'gemini-embedding-001';
   const dimensions = options.dimensions || config.geminiEmbeddingDimensions || 768;
-  const batchSize = Math.max(
-    1,
-    Math.min(options.batchSize || DEFAULT_BATCH_SIZE, MAX_GEMINI_BATCH_SIZE)
-  );
   const taskType = options.taskType || 'RETRIEVAL_DOCUMENT';
+  const limiter = options.tokenLimiter === null ? null : (options.tokenLimiter || getSharedGeminiTokenLimiter());
 
-  const allEmbeddings = [];
+  const batches = splitIntoTokenBoundedBatches(texts, options);
+  const groupedBySource = Array.from({ length: texts.length }, () => []);
   const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:batchEmbedContents`;
 
-  for (let i = 0; i < texts.length; i += batchSize) {
-    const batch = texts.slice(i, i + batchSize);
-    const requests = batch.map((text) => ({
+  for (const batch of batches) {
+    const requests = batch.texts.map((text) => ({
       model: `models/${model}`,
-      content: { parts: [{ text: String(text) }] },
+      content: { parts: [{ text }] },
       taskType,
       outputDimensionality: dimensions,
     }));
 
-    const res = await fetchWithRetry(
-      url,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
+    const executeBatch = () =>
+      fetchWithRetry(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          body: JSON.stringify({ requests }),
         },
-        body: JSON.stringify({ requests }),
-      },
-      options
-    );
+        { ...options, tokenLimiter: limiter }
+      );
+
+    const res = limiter
+      ? await limiter.schedule(batch.estimatedTokens, executeBatch, { signal: options.signal })
+      : await executeBatch();
 
     const data = await res.json();
     const embeddings = data?.embeddings;
 
-    if (!Array.isArray(embeddings) || embeddings.length !== batch.length) {
+    if (!Array.isArray(embeddings) || embeddings.length !== batch.texts.length) {
       const err = new Error(
-        `Gemini batchEmbedContents returned ${Array.isArray(embeddings) ? embeddings.length : 0} embeddings for batch of ${batch.length}`
+        `Gemini batchEmbedContents returned ${Array.isArray(embeddings) ? embeddings.length : 0} embeddings for batch of ${batch.texts.length}`
       );
       err.code = 'InvalidEmbeddingBatchResponse';
       throw err;
     }
 
-    for (const item of embeddings) {
-      allEmbeddings.push(validateEmbeddingVector(item?.values, dimensions));
-    }
+    embeddings.forEach((item, idx) => {
+      const validated = validateEmbeddingVector(item?.values, dimensions);
+      const sourceIdx = batch.sourceIndices[idx];
+      groupedBySource[sourceIdx].push(validated);
+    });
   }
 
-  return allEmbeddings;
+  return groupedBySource.map((vecs) => averageAndNormalizeVectors(vecs, dimensions));
 }
 
 /**
@@ -373,6 +464,8 @@ module.exports = {
   embedText,
   validateEmbeddingVector,
   parseGoogleErrorResponse,
+  splitIntoTokenBoundedBatches,
   MAX_GEMINI_BATCH_SIZE,
   DEFAULT_BATCH_SIZE,
+  DEFAULT_MAX_BATCH_TOKENS,
 };

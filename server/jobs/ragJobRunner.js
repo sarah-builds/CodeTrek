@@ -342,7 +342,7 @@ async function _executeRagJob(context, abortSignal, stageTracker = { stage: 'git
   await checkAborted();
 
   // 3. Embed & upsert in bounded batches
-  const batchSize = Math.max(1, options.batchSize || 50);
+  const batchSize = Math.max(1, options.batchSize || 20);
   let totalEmbedded = 0;
   let totalUpserted = 0;
 
@@ -353,6 +353,7 @@ async function _executeRagJob(context, abortSignal, stageTracker = { stage: 'git
     stageTracker.stage = 'gemini_embedding';
     const vectors = await embedFn(texts, {
       taskType: 'RETRIEVAL_DOCUMENT',
+      signal: abortSignal,
       ...(options.embedOptions || {}),
     });
 
