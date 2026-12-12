@@ -225,6 +225,24 @@ async function fetchWithRetry(url, init, options = {}) {
       err.code = 'GeminiApiError';
       err.googleError = googleError;
 
+      const parsedWaitMs = parseRetryAfterMs(retryAfterHeader) ?? parseGoogleRetryDelayMs(googleRetryDelay);
+      const isDailyQuota =
+        res.status === 429 &&
+        (String(googleError.quotaId || '').includes('PerDay') ||
+          String(googleError.message || '').toLowerCase().includes('per day') ||
+          (parsedWaitMs !== null && parsedWaitMs > maxRetryDelayMs));
+
+      if (isDailyQuota) {
+        err.code = 'EMBEDDING_DAILY_QUOTA';
+        err.isDailyQuota = true;
+        err.retryAfterDate = parsedWaitMs ? new Date(Date.now() + parsedWaitMs) : null;
+        throw annotateExternalError(err, {
+          failureStage: 'gemini_embedding',
+          serviceHost,
+          retryAttempt: attempt,
+        });
+      }
+
       if (!RETRYABLE_STATUS_CODES.has(res.status) || attempt === maxRetries) {
         throw annotateExternalError(err, {
           failureStage: 'gemini_embedding',
@@ -234,6 +252,9 @@ async function fetchWithRetry(url, init, options = {}) {
       }
       lastError = err;
     } catch (err) {
+      if (err.isDailyQuota) {
+        throw err;
+      }
       if (externalSignal?.aborted) {
         const abortErr = new Error('Gemini request aborted');
         abortErr.name = 'AbortError';
@@ -288,6 +309,9 @@ async function fetchWithRetry(url, init, options = {}) {
       }
       if (lastError?.status === 429 && options.tokenLimiter) {
         options.tokenLimiter.recordCooldown(delay);
+      }
+      if (lastError?.status === 429 && typeof options.onQuotaWait === 'function') {
+        try { await options.onQuotaWait(delay); } catch (_) {}
       }
     }
     await sleepWithSignal(delay, externalSignal);
@@ -464,7 +488,9 @@ module.exports = {
   embedText,
   validateEmbeddingVector,
   parseGoogleErrorResponse,
+  parseRetryAfterMs,
   splitIntoTokenBoundedBatches,
+  averageAndNormalizeVectors,
   MAX_GEMINI_BATCH_SIZE,
   DEFAULT_BATCH_SIZE,
   DEFAULT_MAX_BATCH_TOKENS,

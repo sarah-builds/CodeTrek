@@ -193,10 +193,20 @@ async function ensureCollection(options = {}) {
   const existingVectors = info?.result?.config?.params?.vectors;
   const existingSize =
     typeof existingVectors?.size === 'number' ? existingVectors.size : null;
+  const existingDistance =
+    typeof existingVectors?.distance === 'string' ? existingVectors.distance : null;
 
   if (existingSize !== null && existingSize !== vectorSize) {
     const err = new Error(
       `Qdrant collection '${clientCfg.collectionName}' vector size mismatch: expected ${vectorSize}, found ${existingSize}`
+    );
+    err.code = 'QdrantCollectionConfigError';
+    throw err;
+  }
+
+  if (existingDistance && existingDistance.toLowerCase() !== String(distance).toLowerCase()) {
+    const err = new Error(
+      `Qdrant collection '${clientCfg.collectionName}' distance mismatch: expected ${distance}, found ${existingDistance}`
     );
     err.code = 'QdrantCollectionConfigError';
     throw err;

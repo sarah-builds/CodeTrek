@@ -58,6 +58,9 @@ router.post('/', authenticate, async (req, res) => {
       question: trimmed,
     });
   } catch (e) {
+    if (e.status && e.status >= 400 && e.status < 500) {
+      return errorResponse(res, e.status, e.message);
+    }
     console.error('RAG retrieval error', e);
     return errorResponse(res, 502, 'Failed to retrieve context');
   }
@@ -65,7 +68,42 @@ router.post('/', authenticate, async (req, res) => {
   // 4. If no context or insufficient, forward flag
   const insufficientContext = !retrieved || retrieved.chunks.length === 0;
 
-  // 5. Generate grounded answer
+  // 5. Generate grounded answer (streaming SSE if requested, JSON otherwise)
+  const wantsStream =
+    req.query?.stream === 'true' ||
+    String(req.headers?.accept || '').includes('text/event-stream');
+
+  if (wantsStream && typeof ragAnswerService.generateGroundedAnswerStream === 'function') {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+    try {
+      const answerResult = await ragAnswerService.generateGroundedAnswerStream({
+        question: trimmed,
+        chunks: retrieved.chunks,
+        repositoryName: retrieved.repositoryName,
+        onDelta: (text) => {
+          res.write(`event: delta\ndata: ${JSON.stringify({ text })}\n\n`);
+        },
+      });
+      res.write(
+        `event: done\ndata: ${JSON.stringify({
+          answer: answerResult.answer,
+          citations: answerResult.citations || [],
+          insufficientContext,
+          ragVersionId: repository.activeRagVersionId,
+        })}\n\n`
+      );
+      return res.end();
+    } catch (e) {
+      console.error('RAG answer streaming error', e);
+      res.write(`event: error\ndata: ${JSON.stringify({ error: 'Failed to generate answer' })}\n\n`);
+      return res.end();
+    }
+  }
+
   let answerResult;
   try {
     answerResult = await ragAnswerService.generateGroundedAnswer({

@@ -43,6 +43,124 @@ const EXT_LANGUAGE_MAP = {
   '.html': 'html',
 };
 
+const LOCKFILE_NAMES = new Set([
+  'package-lock.json',
+  'yarn.lock',
+  'pnpm-lock.yaml',
+  'npm-shrinkwrap.json',
+  'gemfile.lock',
+  'poetry.lock',
+  'cargo.lock',
+  'composer.lock',
+  'pipfile.lock',
+]);
+
+const SKIPPED_DIR_SEGMENTS = new Set([
+  'node_modules',
+  'dist',
+  'build',
+  'out',
+  '.next',
+  'coverage',
+  'vendor',
+  '.git',
+  '__pycache__',
+]);
+
+const SKIPPED_BINARY_OR_DATA_EXTS = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico',
+  '.pdf', '.zip', '.tar', '.gz', '.tgz', '.7z', '.rar',
+  '.woff', '.woff2', '.ttf', '.eot', '.otf',
+  '.mp4', '.mp3', '.wav', '.avi', '.mov',
+  '.wasm', '.sqlite', '.db', '.bin', '.exe', '.dll', '.so',
+  '.map', '.lock',
+]);
+
+/**
+ * Conservative filter to skip lockfiles, minified/generated/bundled files,
+ * build/vendored directories, and binary/large data files.
+ */
+function shouldSkipChunkingFile(filePath, options = {}) {
+  const normalized = String(filePath || '').replace(/\\/g, '/').toLowerCase();
+  if (!normalized) return 'empty_path';
+
+  const segments = normalized.split('/');
+  const baseName = segments[segments.length - 1];
+
+  if (LOCKFILE_NAMES.has(baseName)) {
+    return 'lockfile';
+  }
+  for (let i = 0; i < segments.length - 1; i++) {
+    if (SKIPPED_DIR_SEGMENTS.has(segments[i])) {
+      return 'vendored_or_build_dir';
+    }
+  }
+  if (/(\.min\.(js|css)|\.bundle\.(js|css)|\.chunk\.(js|css))$/i.test(baseName)) {
+    return 'minified_or_bundled';
+  }
+  const ext = path.extname(baseName);
+  if (SKIPPED_BINARY_OR_DATA_EXTS.has(ext)) {
+    return 'binary_or_data_file';
+  }
+  if (options.includeTests === false && (/(^|\/)(test|tests|__tests__|spec)\//i.test(normalized) || /\.(test|spec)\.[jt]sx?$/i.test(baseName))) {
+    return 'test_file';
+  }
+  if (options.includeDocs === false && (ext === '.md' || ext === '.txt' || /(^|\/)docs?\//i.test(normalized))) {
+    return 'doc_file';
+  }
+  return null;
+}
+
+/**
+ * Merge very small adjacent line-only chunks (same file, no symbolName, <= 12 lines each)
+ * up to maxMergedLines (30) while preserving exact line ranges and chunkId determinism.
+ */
+function mergeSmallAdjacentChunks(chunks, options = {}) {
+  if (!Array.isArray(chunks) || chunks.length <= 1 || options.mergeSmallChunks === false) {
+    return chunks;
+  }
+  const smallThresholdLines = options.smallChunkThresholdLines ?? 12;
+  const maxMergedLines = options.maxMergedChunkLines ?? 30;
+  const merged = [];
+
+  for (const chunk of chunks) {
+    const prev = merged[merged.length - 1];
+    const prevLines = prev ? prev.endLine - prev.startLine + 1 : 0;
+    const currLines = chunk.endLine - chunk.startLine + 1;
+
+    const canMerge =
+      prev &&
+      prev.filePath === chunk.filePath &&
+      prev.chunkType === 'line' &&
+      chunk.chunkType === 'line' &&
+      !prev.symbolName &&
+      !chunk.symbolName &&
+      chunk.startLine === prev.endLine + 1 &&
+      currLines <= smallThresholdLines &&
+      prevLines + currLines <= maxMergedLines;
+
+    if (canMerge) {
+      const combinedContent = `${prev.content}\n${chunk.content}`;
+      prev.endLine = chunk.endLine;
+      prev.content = combinedContent;
+      prev.contentHash = hashContent(combinedContent);
+      prev.chunkId = buildChunkId({
+        repositoryId: prev.repositoryId,
+        indexVersionId: prev.indexVersionId,
+        filePath: prev.filePath,
+        startLine: prev.startLine,
+        endLine: prev.endLine,
+        chunkType: prev.chunkType,
+        symbolName: prev.symbolName || '',
+      });
+    } else {
+      merged.push({ ...chunk });
+    }
+  }
+
+  return merged;
+}
+
 /**
  * Infer a short language identifier from a repository file path.
  */
@@ -405,6 +523,12 @@ async function chunkRepositoryActiveVersion(repositoryId, options = {}) {
   const skippedFiles = [];
 
   for (const file of files) {
+    const skipReason = shouldSkipChunkingFile(file.path, options);
+    if (skipReason) {
+      skippedFiles.push({ filePath: file.path, reason: skipReason });
+      continue;
+    }
+
     if (!file.blobSha) {
       skippedFiles.push({ filePath: file.path, reason: 'missing_blob_sha' });
       continue;
@@ -441,7 +565,7 @@ async function chunkRepositoryActiveVersion(repositoryId, options = {}) {
       throw err;
     }
 
-    const fileChunks = chunkFileSource({
+    const rawFileChunks = chunkFileSource({
       source,
       filePath: file.path,
       language: analysis ? analysis.language : inferLanguageFromPath(file.path),
@@ -454,7 +578,8 @@ async function chunkRepositoryActiveVersion(repositoryId, options = {}) {
         fileId: file._id,
       },
       options,
-    }).map((c) => ({
+    });
+    const fileChunks = mergeSmallAdjacentChunks(rawFileChunks, options).map((c) => ({
       ...c,
       analysisVersionId: activeVersionId,
       ...(ragVersionId ? { ragVersionId } : {}),
@@ -479,6 +604,8 @@ module.exports = {
   chunkRepositoryActiveVersion,
   buildChunkId,
   inferLanguageFromPath,
+  shouldSkipChunkingFile,
+  mergeSmallAdjacentChunks,
   DEFAULT_MAX_CHUNK_LINES,
   DEFAULT_OVERLAP_LINES,
   DEFAULT_MAX_SYMBOL_LINES,

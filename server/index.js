@@ -49,8 +49,35 @@ app.use('/api/repositories/:id/analysis', analysisRouter);
 app.use('/api/repositories', repositoryRouter);
 app.use('/api/repositories/:id/ask', askRouter);
 
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok' });
+let lastQdrantKeepAliveAt = 0;
+let lastQdrantStatus = 'skipped';
+const QDRANT_KEEPALIVE_INTERVAL_MS = 5 * 60 * 1000;
+
+app.get('/api/health', async (req, res) => {
+  const payload = { status: 'ok' };
+  if (config.qdrantUrl && process.env.NODE_ENV !== 'test') {
+    const now = Date.now();
+    if (now - lastQdrantKeepAliveAt >= QDRANT_KEEPALIVE_INTERVAL_MS) {
+      lastQdrantKeepAliveAt = now;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3000);
+        const qRes = await fetch(
+          `${config.qdrantUrl.replace(/\/+$/, '')}/collections/${encodeURIComponent(config.qdrantCollection)}`,
+          {
+            headers: config.qdrantApiKey ? { 'api-key': config.qdrantApiKey } : {},
+            signal: controller.signal,
+          }
+        );
+        clearTimeout(timer);
+        lastQdrantStatus = qRes.ok || qRes.status === 404 ? 'ok' : 'degraded';
+      } catch (_) {
+        lastQdrantStatus = 'degraded';
+      }
+    }
+    payload.qdrant = lastQdrantStatus;
+  }
+  res.json(payload);
 });
 
 // Centralized error handling (must be after routes)

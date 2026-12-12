@@ -25,6 +25,10 @@ const RagJobSchema = new mongoose.Schema(
     analysisVersionId: { type: String, required: true },
     indexVersionId: { type: String, required: true },
     commitSha: { type: String },
+    embeddingProvider: { type: String },
+    embeddingModel: { type: String },
+    embeddingDimensions: { type: Number },
+    qdrantCollection: { type: String },
 
     status: {
       type: String,

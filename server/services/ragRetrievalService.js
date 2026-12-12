@@ -13,11 +13,13 @@
 
 'use strict';
 
+const config = require('../config');
 const Repository = require('../models/Repository');
 const { embedText } = require('./geminiEmbeddingService');
+const { getEmbeddingProvider } = require('./embeddingProvider');
 const { searchVectors } = require('./qdrantService');
 
-const DEFAULT_TOP_K = 8;
+const DEFAULT_TOP_K = config.ragTopK || 5;
 const MAX_TOP_K = 20;
 const DEFAULT_SCORE_THRESHOLD = 0.3;
 
@@ -119,8 +121,41 @@ async function retrieveRelevantChunks(
   }
 
   const boundedTopK = Math.max(1, Math.min(Number(topK) || DEFAULT_TOP_K, MAX_TOP_K));
-  const embedFn = options.embedText || embedText;
   const searchFn = options.searchVectors || searchVectors;
+
+  let embedFn = options.embedText;
+  let collectionName = options.qdrantOptions?.collectionName || repo.activeRagCollection || config.qdrantCollection;
+
+  if (!embedFn) {
+    if (repo.activeRagEmbeddingProvider) {
+      let provider;
+      try {
+        provider = getEmbeddingProvider({
+          provider: repo.activeRagEmbeddingProvider,
+          model: repo.activeRagEmbeddingModel,
+          dimensions: repo.activeRagEmbeddingDimensions,
+        });
+      } catch (e) {
+        const err = new Error('Re-index required: unsupported active RAG embedding provider');
+        err.code = 'ReindexRequired';
+        err.status = 409;
+        throw err;
+      }
+
+      if (!provider.isConfigured()) {
+        const err = new Error(
+          `Re-index required: active RAG index uses ${provider.name} (${provider.model}), which is not configured`
+        );
+        err.code = 'ReindexRequired';
+        err.status = 409;
+        throw err;
+      }
+      embedFn = (text, opts) => provider.embedQuery(text, opts);
+    } else {
+      const provider = getEmbeddingProvider();
+      embedFn = provider.isConfigured() ? (text, opts) => provider.embedQuery(text, opts) : embedText;
+    }
+  }
 
   const queryVector = await embedFn(question.trim(), {
     taskType: 'RETRIEVAL_QUERY',
@@ -142,7 +177,10 @@ async function retrieveRelevantChunks(
       limit: Math.min(boundedTopK * 2, 40),
       scoreThreshold,
     },
-    options.qdrantOptions || {}
+    {
+      ...(options.qdrantOptions || {}),
+      ...(collectionName ? { collectionName } : {}),
+    }
   );
 
   const chunks = deduplicateHits(rawHits, boundedTopK);

@@ -83,10 +83,12 @@ function sleepWithSignal(ms, signal) {
 class GeminiTokenLimiter {
   constructor({
     maxTokensPerWindow = DEFAULT_MAX_TOKENS_PER_WINDOW,
+    maxRequestsPerWindow = Infinity,
     windowMs = DEFAULT_WINDOW_MS,
     nowFn = () => Date.now(),
   } = {}) {
     this.maxTokensPerWindow = maxTokensPerWindow;
+    this.maxRequestsPerWindow = maxRequestsPerWindow;
     this.windowMs = windowMs;
     this.nowFn = nowFn;
     this.ledger = []; // { timestamp, tokens }
@@ -106,6 +108,11 @@ class GeminiTokenLimiter {
     return this.ledger.reduce((sum, entry) => sum + entry.tokens, 0);
   }
 
+  getUsedRequests(now = this.nowFn()) {
+    this._prune(now);
+    return this.ledger.length;
+  }
+
   recordCooldown(delayMs) {
     if (!Number.isFinite(delayMs) || delayMs <= 0) return;
     const until = this.nowFn() + delayMs;
@@ -116,7 +123,7 @@ class GeminiTokenLimiter {
 
   /**
    * Schedule an embedding batch through the single-concurrency limiter,
-   * waiting if the rolling 60s token budget or a 429 cooldown is active.
+   * waiting if the rolling 60s token/request budget or a 429 cooldown is active.
    */
   schedule(estimatedTokens, fn, { signal } = {}) {
     const tokens = Math.max(0, Math.ceil(estimatedTokens || 0));
@@ -138,7 +145,10 @@ class GeminiTokenLimiter {
         }
 
         const used = this.getUsedTokens(now);
-        if (used > 0 && used + tokens > this.maxTokensPerWindow && this.ledger.length > 0) {
+        const usedReqs = this.ledger.length;
+        const exceedsTokens = used > 0 && used + tokens > this.maxTokensPerWindow;
+        const exceedsReqs = usedReqs > 0 && usedReqs + 1 > this.maxRequestsPerWindow;
+        if ((exceedsTokens || exceedsReqs) && this.ledger.length > 0) {
           const oldest = this.ledger[0];
           const waitMs = Math.max(1, oldest.timestamp + this.windowMs - now + 10);
           await sleepWithSignal(waitMs, signal);
@@ -165,25 +175,44 @@ class GeminiTokenLimiter {
   }
 }
 
-let sharedLimiter = null;
+const providerLimiters = new Map();
+
+function getSharedEmbeddingLimiter(provider = 'gemini') {
+  const key = String(provider || 'gemini').toLowerCase();
+  if (!providerLimiters.has(key)) {
+    if (key === 'jina') {
+      // Jina free tier: 100 RPM, 100,000 TPM, 2 concurrent -> stay safely below at 80 RPM, 70,000 TPM, 1 concurrent
+      providerLimiters.set(
+        key,
+        new GeminiTokenLimiter({
+          maxTokensPerWindow: 70000,
+          maxRequestsPerWindow: 80,
+          windowMs: DEFAULT_WINDOW_MS,
+        })
+      );
+    } else {
+      providerLimiters.set(key, new GeminiTokenLimiter());
+    }
+  }
+  return providerLimiters.get(key);
+}
 
 function getSharedGeminiTokenLimiter() {
-  if (!sharedLimiter) {
-    sharedLimiter = new GeminiTokenLimiter();
-  }
-  return sharedLimiter;
+  return getSharedEmbeddingLimiter('gemini');
 }
 
 function _resetSharedLimiterForTesting() {
-  if (sharedLimiter) {
-    sharedLimiter.reset();
+  for (const limiter of providerLimiters.values()) {
+    limiter.reset();
   }
-  sharedLimiter = null;
+  providerLimiters.clear();
 }
 
 module.exports = {
   GeminiTokenLimiter,
+  TokenRateLimiter: GeminiTokenLimiter,
   getSharedGeminiTokenLimiter,
+  getSharedEmbeddingLimiter,
   _resetSharedLimiterForTesting,
   estimateTokens,
   splitTextToMaxTokens,
