@@ -3,7 +3,6 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import LandingPage from './pages/LandingPage';
-import DemoPlaceholder from './pages/DemoPlaceholder';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
@@ -18,7 +17,8 @@ function App() {
       <AuthProvider>
         <Routes>
           <Route path="/" element={<LandingPage />} />
-          <Route path="/demo/:id" element={<DemoPlaceholder />} />
+          <Route path="/demo/:id" element={<CodebaseExplorer demoMode />} />
+          <Route path="/demo/:id/graph" element={<DependencyGraphPage demoMode />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route

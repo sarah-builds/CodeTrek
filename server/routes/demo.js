@@ -13,6 +13,7 @@ const {
   getDemoDependencies,
   getDemoCalls,
   askDemoRepository,
+  getDemoSuggestedQuestions,
 } = require('../controllers/demoController');
 
 const router = express.Router();
@@ -29,6 +30,7 @@ router.get('/repositories/:id/analysis/files', asyncHandler(getDemoFileAnalysis)
 router.get('/repositories/:id/analysis/symbols', asyncHandler(getDemoSymbols));
 router.get('/repositories/:id/analysis/dependencies', asyncHandler(getDemoDependencies));
 router.get('/repositories/:id/analysis/calls', asyncHandler(getDemoCalls));
+router.get('/repositories/:id/suggested-questions', asyncHandler(getDemoSuggestedQuestions));
 router.post('/repositories/:id/ask', asyncHandler(askDemoRepository));
 
 module.exports = router;

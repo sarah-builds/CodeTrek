@@ -71,6 +71,11 @@ export async function getDemoCalls(repoId, { callee, callType, resolved, page = 
   return res.data;
 }
 
+export async function getDemoSuggestedQuestions(repoId, signal) {
+  const res = await api.get(`/api/demo/repositories/${repoId}/suggested-questions`, { signal });
+  return res.data;
+}
+
 export async function askDemoRepository(repoId, question) {
   const res = await api.post(`/api/demo/repositories/${repoId}/ask`, { question });
   return res.data;

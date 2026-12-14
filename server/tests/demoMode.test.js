@@ -25,6 +25,10 @@ jest.mock('../models/AnalysisResult', () => ({
 jest.mock('../models/AnalysisJob', () => ({
   findOne: jest.fn(),
 }));
+jest.mock('../models/DemoAnswer', () => ({
+  findOne: jest.fn(),
+  find: jest.fn(),
+}));
 jest.mock('../services/ragRetrievalService', () => ({
   retrieveRelevantChunks: jest.fn(),
 }));
@@ -37,10 +41,18 @@ jest.mock('../services/githubService', () => ({
   fetchRepositoryMetadata: jest.fn(),
   fetchRepositoryTree: jest.fn(),
 }));
+jest.mock('../services/analysisWorkerPool', () => ({
+  analysisWorkerPool: {
+    runTask: jest.fn(),
+    cancelTasksForRepo: jest.fn(),
+    shutdown: jest.fn(),
+  },
+}));
 
 const Repository = require('../models/Repository');
 const File = require('../models/File');
 const AnalysisResult = require('../models/AnalysisResult');
+const DemoAnswer = require('../models/DemoAnswer');
 const ragRetrievalService = require('../services/ragRetrievalService');
 const ragAnswerService = require('../services/ragAnswerService');
 const { defaultDemoAskLimiter } = require('../utils/demoAskLimiter');
@@ -97,6 +109,10 @@ describe('Public Read-Only Demo Mode', () => {
     File.countDocuments.mockResolvedValue(142);
     AnalysisResult.countDocuments.mockResolvedValue(120);
     AnalysisResult.aggregate.mockResolvedValue([{ totalEdges: 188 }]);
+    DemoAnswer.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+    DemoAnswer.find.mockReturnValue({
+      sort: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }),
+    });
   });
 
   describe('setDemoRepository script helper', () => {

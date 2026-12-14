@@ -52,6 +52,7 @@ const CodebaseExplorer = ({ demoMode = false }) => {
 
   const [repo, setRepo] = useState(null);
   const [repoError, setRepoError] = useState('');
+  const [notFound, setNotFound] = useState(false);
   const [treeData, setTreeData] = useState(null);
   const [treeLoading, setTreeLoading] = useState(true);
   const [treeError, setTreeError] = useState('');
@@ -94,6 +95,7 @@ const CodebaseExplorer = ({ demoMode = false }) => {
 
   const loadWorkspace = useCallback(async (signal) => {
     setRepoError('');
+    setNotFound(false);
     setTreeLoading(true);
     setTreeError('');
     setStatusLoading(true);
@@ -108,6 +110,13 @@ const CodebaseExplorer = ({ demoMode = false }) => {
       setStatusData(statusRes);
     } catch (err) {
       if (err.name !== 'CanceledError') {
+        if (demoMode && err.response?.status === 404) {
+          setNotFound(true);
+          setRepoError(err.response?.data?.message || 'Demo repository not found.');
+          setTreeLoading(false);
+          setStatusLoading(false);
+          return;
+        }
         const msg = err.response?.data?.message || 'Failed to load repository workspace';
         setRepoError(msg);
         setStatusError(msg);
@@ -476,15 +485,32 @@ const CodebaseExplorer = ({ demoMode = false }) => {
       )}
 
       <main className="container-fluid py-3 flex-grow-1">
-        {repoError && <div className="alert alert-danger py-2 small">{repoError}</div>}
+        {notFound ? (
+          <div className="ct-surface p-4 text-center my-4 mx-auto" style={{ maxWidth: '520px' }}>
+            <h5 className="text-light mb-2">Demo repository not found</h5>
+            <p className="small ct-muted mb-3">
+              {repoError || 'This demo repository is unavailable or does not exist.'}
+            </p>
+            <div className="d-flex justify-content-center gap-2">
+              <Link to="/" className="btn btn-sm btn-outline-info">
+                Back to live demos
+              </Link>
+              <Link to="/register" className="btn btn-sm btn-info fw-semibold">
+                Sign up free
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <>
+            {repoError && <div className="alert alert-danger py-2 small">{repoError}</div>}
 
-        <AnalysisStatusBanner
-          statusData={statusData}
-          loading={statusLoading}
-          error={statusError}
-        />
+            <AnalysisStatusBanner
+              statusData={statusData}
+              loading={statusLoading}
+              error={statusError}
+            />
 
-        <div className="row g-3">
+            <div className="row g-3">
           <div className="col-12 col-lg-3">
             <FileTreeSidebar
               tree={treeData?.tree}
@@ -580,6 +606,8 @@ const CodebaseExplorer = ({ demoMode = false }) => {
             />
           </div>
         </div>
+          </>
+        )}
       </main>
     </div>
   );

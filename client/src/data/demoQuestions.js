@@ -2,20 +2,20 @@
 
 const DEMO_QUESTIONS_BY_REPO = {
   'expressjs/express': [
-    'What is the main entry point of Express and how is an app initialized?',
-    'How does Express route matching and middleware dispatch work?',
+    'How does routing work in Express?',
+    'How does middleware run on incoming requests?',
+    'How does an Express app start an HTTP server?',
     'Where are req and res prototypes extended?',
-    'How does Express handle errors in middleware chains?',
   ],
   'axios/axios': [
-    'How does Axios create an instance and dispatch a request?',
-    'Where are request and response interceptors executed?',
-    'How does Axios select between xhr and http adapters?',
+    'How does Axios create and configure an instance?',
+    'How do request and response interceptors work?',
+    'How does Axios handle request cancellation and errors?',
   ],
-  'lodash/lodash': [
-    'How are modular utility functions structured and exported?',
-    'How does debounce or throttle manage timers internally?',
-    'Where are deep cloning and equality helpers implemented?',
+  'reduxjs/redux': [
+    'How does createStore manage application state?',
+    'What happens internally when dispatch is called?',
+    'How does Redux middleware work?',
   ],
 };
 

@@ -1,7 +1,11 @@
 // client/src/components/explorer/AskAiPanel.jsx
 import React, { useEffect, useState } from 'react';
 import { askRepository, askRepositoryStream } from '../../api/repositories';
-import { askDemoRepository, askDemoRepositoryStream } from '../../api/demo';
+import {
+  askDemoRepository,
+  askDemoRepositoryStream,
+  getDemoSuggestedQuestions,
+} from '../../api/demo';
 
 const EXAMPLE_QUESTIONS = [
   'What is the main entry point of this repository?',
@@ -79,6 +83,7 @@ const AskAiPanel = ({
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [demoChips, setDemoChips] = useState(null);
 
   useEffect(() => {
     if (initialQuestion) {
@@ -86,10 +91,35 @@ const AskAiPanel = ({
     }
   }, [initialQuestion]);
 
-  const exampleQuestions =
+  useEffect(() => {
+    if (!demoMode || !repoId) {
+      setDemoChips(null);
+      return undefined;
+    }
+    const controller = new AbortController();
+    async function loadSuggested() {
+      try {
+        const res = await getDemoSuggestedQuestions(repoId, controller.signal);
+        if (Array.isArray(res?.questions) && res.questions.length > 0) {
+          setDemoChips(res.questions);
+        }
+      } catch (_) {
+        // Fall back gracefully to static chips if endpoint fails
+      }
+    }
+    loadSuggested();
+    return () => controller.abort();
+  }, [demoMode, repoId]);
+
+  const fallbackQuestions =
     Array.isArray(suggestedQuestions) && suggestedQuestions.length > 0
       ? suggestedQuestions
       : EXAMPLE_QUESTIONS;
+
+  const chipItems =
+    demoMode && Array.isArray(demoChips) && demoChips.length > 0
+      ? demoChips
+      : fallbackQuestions.map((q) => ({ question: q, preGenerated: false }));
 
   const trimmed = question.trim();
   const isTooLong = trimmed.length > 500;
@@ -137,6 +167,7 @@ const AskAiPanel = ({
                 content: data?.answer || m.content || '',
                 citations: Array.isArray(data?.citations) ? data.citations : [],
                 insufficientContext: Boolean(data?.insufficientContext),
+                preGenerated: Boolean(data?.preGenerated),
                 ragVersionId: data?.ragVersionId || null,
                 streaming: false,
               }
@@ -149,6 +180,30 @@ const AskAiPanel = ({
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleChipClick = (chip) => {
+    if (!ragReady || loading) return;
+    if (chip.preGenerated && chip.answer) {
+      const now = Date.now();
+      setError('');
+      setQuestion('');
+      setMessages((prev) => [
+        ...prev,
+        { id: `user-${now}`, role: 'user', content: chip.question },
+        {
+          id: `assistant-${now + 1}`,
+          role: 'assistant',
+          content: chip.answer,
+          citations: Array.isArray(chip.citations) ? chip.citations : [],
+          insufficientContext: Boolean(chip.insufficientContext),
+          preGenerated: true,
+          streaming: false,
+        },
+      ]);
+      return;
+    }
+    submitQuestion(chip.question);
   };
 
   const handleSubmit = (e) => {
@@ -246,15 +301,23 @@ const AskAiPanel = ({
               Answers are grounded in indexed repository code and include clickable file citations.
             </p>
             <div className="d-flex flex-column gap-2">
-              {exampleQuestions.map((example) => (
+              {chipItems.map((chip) => (
                 <button
-                  key={example}
+                  key={chip.question}
                   type="button"
-                  className="btn btn-sm btn-outline-info text-start"
+                  className="btn btn-sm btn-outline-info text-start d-flex justify-content-between align-items-center gap-2"
                   disabled={!ragReady || loading}
-                  onClick={() => submitQuestion(example)}
+                  onClick={() => handleChipClick(chip)}
                 >
-                  {example}
+                  <span>{chip.question}</span>
+                  {demoMode && (
+                    <span
+                      className={`badge ${chip.preGenerated ? 'bg-success bg-opacity-75' : 'bg-secondary bg-opacity-50'}`}
+                      style={{ fontSize: '0.65rem', flexShrink: 0 }}
+                    >
+                      {chip.preGenerated ? 'Instant' : 'Live'}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -268,14 +331,21 @@ const AskAiPanel = ({
               msg.role === 'user' ? 'border-info border-opacity-50' : ''
             }`}
           >
-            <div className="d-flex justify-content-between align-items-center mb-1">
-              <span
-                className={`small fw-semibold ${
-                  msg.role === 'user' ? 'text-info' : 'text-success'
-                }`}
-              >
-                {msg.role === 'user' ? 'You' : 'Codetrek AI'}
-              </span>
+            <div className="d-flex justify-content-between align-items-center mb-1 gap-2">
+              <div className="d-flex align-items-center gap-2">
+                <span
+                  className={`small fw-semibold ${
+                    msg.role === 'user' ? 'text-info' : 'text-success'
+                  }`}
+                >
+                  {msg.role === 'user' ? 'You' : 'Codetrek AI'}
+                </span>
+                {msg.role === 'assistant' && msg.preGenerated && (
+                  <span className="badge bg-secondary bg-opacity-50 text-light" style={{ fontSize: '0.66rem' }}>
+                    Pre-generated answer (reviewed)
+                  </span>
+                )}
+              </div>
               {msg.role === 'assistant' && msg.insufficientContext && (
                 <span className="badge bg-warning text-dark" style={{ fontSize: '0.68rem' }}>
                   Limited context

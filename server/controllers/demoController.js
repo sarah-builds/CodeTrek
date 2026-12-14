@@ -4,6 +4,8 @@ const config = require('../config');
 const Repository = require('../models/Repository');
 const File = require('../models/File');
 const AnalysisResult = require('../models/AnalysisResult');
+const DemoAnswer = require('../models/DemoAnswer');
+const { getCuratedQuestionsForRepo } = require('../config/demoQuestions');
 const {
   getRepositoryTreeForRepo,
   getFileContentForRepo,
@@ -267,6 +269,43 @@ async function askDemoRepository(req, res) {
     });
   }
 
+  const wantStream = req.query.stream === 'true' || req.query.stream === '1';
+  const normalizedQuestion = defaultDemoAskLimiter.normalizeQuestion(question);
+
+  // 0. Pre-generated approved DemoAnswer for current activeRagVersionId
+  // Served immediately without calling Jina/Gemini and without consuming rate limit or daily cap.
+  const preGenerated = await DemoAnswer.findOne({
+    repositoryId: repo._id,
+    ragVersionId: repo.activeRagVersionId,
+    normalizedQuestion,
+    status: 'approved',
+  }).lean();
+
+  if (preGenerated) {
+    const prePayload = {
+      answer: preGenerated.answer,
+      citations: preGenerated.citations || [],
+      insufficientContext: Boolean(preGenerated.insufficientContext),
+      preGenerated: true,
+    };
+
+    if (wantStream) {
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+
+      if (prePayload.answer) {
+        writeSseEvent(res, 'delta', { text: prePayload.answer });
+      }
+      writeSseEvent(res, 'done', prePayload);
+      return res.end();
+    }
+
+    return res.status(200).json(prePayload);
+  }
+
   // 1. Per-IP rate limit
   const rateCheck = defaultDemoAskLimiter.checkRateLimit(req.ip);
   if (!rateCheck.allowed) {
@@ -277,8 +316,6 @@ async function askDemoRepository(req, res) {
       retryAfterSeconds: rateCheck.retryAfterSeconds,
     });
   }
-
-  const wantStream = req.query.stream === 'true' || req.query.stream === '1';
 
   // 2. Normalized question cache hit (does not consume daily quota)
   const cached = defaultDemoAskLimiter.getCachedAnswer(
@@ -375,7 +412,7 @@ async function askDemoRepository(req, res) {
       );
 
       if (!res.writableEnded) {
-        writeSseEvent(res, 'done', { ...payload, cached: false });
+        writeSseEvent(res, 'done', { ...payload, cached: false, preGenerated: false });
         res.end();
       }
     } catch (err) {
@@ -417,7 +454,72 @@ async function askDemoRepository(req, res) {
   return res.status(200).json({
     ...payload,
     cached: false,
+    preGenerated: false,
   });
+}
+
+/**
+ * GET /api/demo/repositories/:id/suggested-questions
+ */
+async function getDemoSuggestedQuestions(req, res) {
+  const repo = await getDemoRepoOr404(req.params.id);
+  if (!repo) {
+    return res.status(404).json({ message: 'Demo repository not found' });
+  }
+
+  const approvedAnswers = await DemoAnswer.find({
+    repositoryId: repo._id,
+    ragVersionId: repo.activeRagVersionId,
+    status: 'approved',
+  })
+    .sort({ approvedAt: 1, generatedAt: 1 })
+    .lean();
+
+  const approvedByNorm = new Map();
+  for (const item of approvedAnswers) {
+    approvedByNorm.set(item.normalizedQuestion, item);
+  }
+
+  const curated = getCuratedQuestionsForRepo(repo.githubOwner, repo.githubRepo);
+  const seenNorm = new Set();
+  const questions = [];
+
+  for (const q of curated) {
+    const norm = defaultDemoAskLimiter.normalizeQuestion(q);
+    seenNorm.add(norm);
+    const match = approvedByNorm.get(norm);
+    if (match) {
+      questions.push({
+        question: match.question || q,
+        preGenerated: true,
+        answer: match.answer,
+        citations: match.citations || [],
+        insufficientContext: Boolean(match.insufficientContext),
+        approvedAt: match.approvedAt || null,
+      });
+    } else {
+      questions.push({
+        question: q,
+        preGenerated: false,
+      });
+    }
+  }
+
+  for (const item of approvedAnswers) {
+    if (!seenNorm.has(item.normalizedQuestion)) {
+      seenNorm.add(item.normalizedQuestion);
+      questions.push({
+        question: item.question,
+        preGenerated: true,
+        answer: item.answer,
+        citations: item.citations || [],
+        insufficientContext: Boolean(item.insufficientContext),
+        approvedAt: item.approvedAt || null,
+      });
+    }
+  }
+
+  return res.status(200).json({ questions });
 }
 
 module.exports = {
@@ -432,4 +534,5 @@ module.exports = {
   getDemoDependencies,
   getDemoCalls,
   askDemoRepository,
+  getDemoSuggestedQuestions,
 };
