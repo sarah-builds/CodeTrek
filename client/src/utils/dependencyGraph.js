@@ -146,6 +146,169 @@ export function buildDependencyGraph(
   };
 }
 
+const NOISE_DIR_REGEX =
+  /(^|\/)(test|tests|__tests__|spec|specs|example|examples|doc|docs|benchmark|benchmarks|fixtures?)\//i;
+const NOISE_FILE_REGEX = /(\.(test|spec)\.[jt]sx?$|\.(md|txt|rst)$)/i;
+const ENTRY_FILE_CANDIDATES = [
+  'index.js',
+  'src/index.js',
+  'lib/index.js',
+  'main.js',
+  'src/main.js',
+  'app.js',
+  'src/app.js',
+  'server/index.js',
+  'lib/express.js',
+];
+
+export function isNoiseFilePath(filePath) {
+  if (!filePath) return false;
+  const normalized = String(filePath).replace(/\\/g, '/');
+  return NOISE_DIR_REGEX.test(normalized) || NOISE_FILE_REGEX.test(normalized);
+}
+
+/**
+ * Optionally hide test, example, and documentation files (and orphaned external targets).
+ */
+export function filterNonSourceNodes(nodes, edges, hideNonSource = true) {
+  if (!hideNonSource) {
+    return { nodes, edges };
+  }
+
+  const keptInternalIds = new Set();
+  for (const node of nodes) {
+    if (node.data?.nodeType === 'file' && !isNoiseFilePath(node.data?.filePath)) {
+      keptInternalIds.add(node.id);
+    }
+  }
+
+  const visibleEdges = [];
+  const connectedIds = new Set(keptInternalIds);
+
+  for (const edge of edges) {
+    const sourceOk = keptInternalIds.has(edge.source);
+    const targetOk = keptInternalIds.has(edge.target) || edge.target.startsWith('ext:');
+    if (sourceOk && targetOk) {
+      visibleEdges.push(edge);
+      connectedIds.add(edge.source);
+      connectedIds.add(edge.target);
+    }
+  }
+
+  const visibleNodes = nodes.filter((n) => connectedIds.has(n.id));
+  return { nodes: visibleNodes, edges: visibleEdges };
+}
+
+/**
+ * Filter graph to nodes within `depth` (1 or 2) hops of `centerFilePath`.
+ */
+export function filterGraphByNeighborhood(nodes, edges, centerFilePath, depth = 1) {
+  if (!centerFilePath) {
+    return { nodes, edges, isNeighborhood: false };
+  }
+  const centerNode = nodes.find((n) => n.data?.filePath === centerFilePath);
+  if (!centerNode) {
+    return { nodes: [], edges: [], isNeighborhood: true };
+  }
+
+  const maxDepth = depth === 2 ? 2 : 1;
+  const adjacency = new Map();
+  for (const edge of edges) {
+    if (!adjacency.has(edge.source)) adjacency.set(edge.source, []);
+    if (!adjacency.has(edge.target)) adjacency.set(edge.target, []);
+    adjacency.get(edge.source).push(edge.target);
+    adjacency.get(edge.target).push(edge.source);
+  }
+
+  const visited = new Set([centerNode.id]);
+  let frontier = [centerNode.id];
+  for (let hop = 0; hop < maxDepth; hop += 1) {
+    const nextFrontier = [];
+    for (const id of frontier) {
+      for (const neighbor of adjacency.get(id) || []) {
+        if (!visited.has(neighbor)) {
+          visited.add(neighbor);
+          nextFrontier.push(neighbor);
+        }
+      }
+    }
+    frontier = nextFrontier;
+    if (frontier.length === 0) break;
+  }
+
+  const visibleNodes = nodes.filter((n) => visited.has(n.id));
+  const visibleEdges = edges.filter((e) => visited.has(e.source) && visited.has(e.target));
+  return { nodes: visibleNodes, edges: visibleEdges, isNeighborhood: true };
+}
+
+/**
+ * Pick an entry file or highest-degree internal node for readable initial centering.
+ */
+export function findInitialFocusNode(nodes) {
+  const internalNodes = (nodes || []).filter((n) => n.data?.nodeType === 'file' && n.data?.filePath);
+  if (internalNodes.length === 0) return null;
+
+  for (const candidate of ENTRY_FILE_CANDIDATES) {
+    const match = internalNodes.find(
+      (n) => n.data.filePath.toLowerCase() === candidate
+    );
+    if (match) return match;
+  }
+
+  let best = internalNodes[0];
+  let bestDegree = (best.data?.inDegree || 0) + (best.data?.outDegree || 0);
+  for (const node of internalNodes) {
+    const deg = (node.data?.inDegree || 0) + (node.data?.outDegree || 0);
+    if (deg > bestDegree) {
+      best = node;
+      bestDegree = deg;
+    }
+  }
+  return best;
+}
+
+export function getZoomTier(zoom) {
+  if (zoom < 0.38) return 'dot';
+  if (zoom < 0.65) return 'short';
+  return 'full';
+}
+
+export function parseGraphSearchParams(searchString) {
+  const params = new URLSearchParams(searchString || '');
+  const hideNoiseParam = params.get('hideNoise');
+  const depthParam = Number(params.get('depth'));
+  return {
+    node: params.get('node') || '',
+    q: params.get('q') || '',
+    resolution: ['all', 'resolved', 'unresolved'].includes(params.get('resolution'))
+      ? params.get('resolution')
+      : 'all',
+    hideNoise: hideNoiseParam === null ? true : hideNoiseParam !== 'false',
+    neighborsOnly: params.get('neighbors') === 'true',
+    depth: depthParam === 2 ? 2 : 1,
+  };
+}
+
+export function buildGraphSearchParams({
+  node = '',
+  q = '',
+  resolution = 'all',
+  hideNoise = true,
+  neighborsOnly = false,
+  depth = 1,
+} = {}) {
+  const params = new URLSearchParams();
+  if (node) params.set('node', node);
+  if (q) params.set('q', q);
+  if (resolution && resolution !== 'all') params.set('resolution', resolution);
+  if (!hideNoise) params.set('hideNoise', 'false');
+  if (neighborsOnly) {
+    params.set('neighbors', 'true');
+    params.set('depth', String(depth === 2 ? 2 : 1));
+  }
+  return params;
+}
+
 /**
  * Filter graph to matching nodes and their immediate 1-hop neighbors.
  */

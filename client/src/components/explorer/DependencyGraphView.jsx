@@ -1,5 +1,6 @@
 // client/src/components/explorer/DependencyGraphView.jsx
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   ReactFlow,
   Background,
@@ -13,26 +14,76 @@ import '@xyflow/react/dist/style.css';
 import { getDependencies } from '../../api/analysis';
 import {
   buildDependencyGraph,
+  buildGraphSearchParams,
+  filterGraphByNeighborhood,
   filterGraphByQuery,
+  filterNonSourceNodes,
+  findInitialFocusNode,
+  getZoomTier,
   layoutDependencyGraph,
   MAX_FETCH_PAGES,
   DEPENDENCIES_PAGE_LIMIT,
 } from '../../utils/dependencyGraph';
 
+const READABLE_MIN_ZOOM = 0.65;
+
 function FileGraphNode({ data }) {
   const isExternal = data.nodeType === 'external';
   const isSelected = Boolean(data.isSelected);
+  const zoomTier = data.zoomTier || 'full';
+  const tooltip = data.filePath || data.label;
+
+  if (zoomTier === 'dot') {
+    return (
+      <div
+        className={`ct-graph-node ct-graph-node-dot ${isExternal ? 'ct-graph-node-external' : 'ct-graph-node-file'} ${
+          isSelected ? 'ct-graph-node-selected' : ''
+        }`}
+        title={tooltip}
+      >
+        <Handle type="target" position={Position.Left} className="ct-graph-handle" />
+        <span
+          className="rounded-circle"
+          style={{
+            width: '10px',
+            height: '10px',
+            backgroundColor: isSelected ? '#58a6ff' : isExternal ? '#d29922' : '#8b949e',
+          }}
+        />
+        <Handle type="source" position={Position.Right} className="ct-graph-handle" />
+      </div>
+    );
+  }
+
+  if (zoomTier === 'short') {
+    return (
+      <div
+        className={`ct-graph-node ct-graph-node-compact ${isExternal ? 'ct-graph-node-external' : 'ct-graph-node-file'} ${
+          isSelected ? 'ct-graph-node-selected' : ''
+        }`}
+        title={tooltip}
+      >
+        <Handle type="target" position={Position.Left} className="ct-graph-handle" />
+        <div className="d-flex align-items-center justify-content-between gap-1">
+          <span className="ct-mono fw-semibold text-truncate" style={{ fontSize: '0.74rem' }}>
+            {data.label}
+          </span>
+        </div>
+        <Handle type="source" position={Position.Right} className="ct-graph-handle" />
+      </div>
+    );
+  }
 
   return (
     <div
       className={`ct-graph-node ${isExternal ? 'ct-graph-node-external' : 'ct-graph-node-file'} ${
         isSelected ? 'ct-graph-node-selected' : ''
       }`}
-      title={data.filePath || data.label}
+      title={tooltip}
     >
       <Handle type="target" position={Position.Left} className="ct-graph-handle" />
       <div className="d-flex align-items-center justify-content-between gap-1 mb-1">
-        <span className="ct-mono fw-semibold text-truncate" style={{ fontSize: '0.78rem' }}>
+        <span className="ct-mono fw-semibold text-truncate" style={{ fontSize: '0.78rem' }} title={tooltip}>
           {data.label}
         </span>
         <span
@@ -42,7 +93,7 @@ function FileGraphNode({ data }) {
           {isExternal ? 'ext' : 'file'}
         </span>
       </div>
-      <div className="ct-muted ct-mono text-truncate" style={{ fontSize: '0.68rem' }}>
+      <div className="ct-muted ct-mono text-truncate" style={{ fontSize: '0.68rem' }} title={tooltip}>
         {data.sublabel}
       </div>
       <Handle type="source" position={Position.Right} className="ct-graph-handle" />
@@ -61,21 +112,55 @@ const DependencyGraphView = ({
   selectedPath,
   onSelectFile,
   onOpenFileView,
+  fullPage = false,
+  initialState = null,
+  onStateChange,
 }) => {
+  const navigate = useNavigate();
+  const containerRef = useRef(null);
+
   const [rawDeps, setRawDeps] = useState([]);
   const [totalDeps, setTotalDeps] = useState(0);
   const [pagesTruncated, setPagesTruncated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const [resolutionFilter, setResolutionFilter] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [resolutionFilter, setResolutionFilter] = useState(initialState?.resolution || 'all');
+  const [searchQuery, setSearchQuery] = useState(initialState?.q || '');
+  const [hideNonSource, setHideNonSource] = useState(
+    initialState?.hideNoise !== undefined ? initialState.hideNoise : true
+  );
+  const [neighborsOnly, setNeighborsOnly] = useState(Boolean(initialState?.neighborsOnly));
+  const [neighborDepth, setNeighborDepth] = useState(initialState?.depth === 2 ? 2 : 1);
   const [selectedEdge, setSelectedEdge] = useState(null);
 
   const [layoutNodes, setLayoutNodes] = useState([]);
   const [layoutEdges, setLayoutEdges] = useState([]);
   const [layoutLoading, setLayoutLoading] = useState(false);
   const [rfInstance, setRfInstance] = useState(null);
+  const [zoomTier, setZoomTier] = useState('full');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isExpandedFallback, setIsExpandedFallback] = useState(false);
+
+  useEffect(() => {
+    if (typeof onStateChange === 'function') {
+      onStateChange({
+        q: searchQuery,
+        resolution: resolutionFilter,
+        hideNoise: hideNonSource,
+        neighborsOnly,
+        depth: neighborDepth,
+      });
+    }
+  }, [searchQuery, resolutionFilter, hideNonSource, neighborsOnly, neighborDepth, onStateChange]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
   useEffect(() => {
     if (!hasPublishedAnalysis || !repoId) {
@@ -137,10 +222,27 @@ const DependencyGraphView = ({
     [rawDeps, resolutionFilter]
   );
 
-  const filteredGraph = useMemo(
-    () => filterGraphByQuery(builtGraph.nodes, builtGraph.edges, searchQuery),
-    [builtGraph.nodes, builtGraph.edges, searchQuery]
+  const noiseFilteredGraph = useMemo(
+    () => filterNonSourceNodes(builtGraph.nodes, builtGraph.edges, hideNonSource),
+    [builtGraph.nodes, builtGraph.edges, hideNonSource]
   );
+
+  const queryFilteredGraph = useMemo(
+    () => filterGraphByQuery(noiseFilteredGraph.nodes, noiseFilteredGraph.edges, searchQuery),
+    [noiseFilteredGraph.nodes, noiseFilteredGraph.edges, searchQuery]
+  );
+
+  const filteredGraph = useMemo(() => {
+    if (neighborsOnly && selectedPath) {
+      return filterGraphByNeighborhood(
+        queryFilteredGraph.nodes,
+        queryFilteredGraph.edges,
+        selectedPath,
+        neighborDepth
+      );
+    }
+    return queryFilteredGraph;
+  }, [queryFilteredGraph, neighborsOnly, selectedPath, neighborDepth]);
 
   useEffect(() => {
     let cancelled = false;
@@ -173,15 +275,81 @@ const DependencyGraphView = ({
     };
   }, [filteredGraph.nodes, filteredGraph.edges]);
 
+  // Readable initial viewport: center on selected/entry/highest-degree node if graph is large
   useEffect(() => {
-    if (rfInstance && layoutNodes.length > 0) {
-      const timer = setTimeout(() => {
-        rfInstance.fitView({ padding: 0.18, duration: 250 });
-      }, 40);
-      return () => clearTimeout(timer);
+    if (!rfInstance || layoutNodes.length === 0) return undefined;
+    const timer = setTimeout(() => {
+      const targetNode =
+        (selectedPath && layoutNodes.find((n) => n.data?.filePath === selectedPath)) ||
+        findInitialFocusNode(layoutNodes);
+
+      if (layoutNodes.length > 15 && targetNode?.position) {
+        rfInstance.setCenter(targetNode.position.x + 110, targetNode.position.y + 32, {
+          zoom: 0.85,
+          duration: 250,
+        });
+        setZoomTier(getZoomTier(0.85));
+      } else {
+        rfInstance.fitView({
+          padding: 0.18,
+          minZoom: READABLE_MIN_ZOOM,
+          maxZoom: 1.2,
+          duration: 250,
+        });
+      }
+    }, 40);
+    return () => clearTimeout(timer);
+  }, [rfInstance, layoutNodes, selectedPath]);
+
+  const handleMoveEnd = useCallback((_, viewport) => {
+    if (viewport && typeof viewport.zoom === 'number') {
+      const nextTier = getZoomTier(viewport.zoom);
+      setZoomTier((prev) => (prev === nextTier ? prev : nextTier));
     }
-    return undefined;
-  }, [rfInstance, layoutNodes]);
+  }, []);
+
+  const handleFitAll = useCallback(() => {
+    if (rfInstance) {
+      rfInstance.fitView({ padding: 0.14, duration: 250 });
+    }
+  }, [rfInstance]);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+        return;
+      } catch (_) {
+        // fallback below
+      }
+    }
+    if (isExpandedFallback) {
+      setIsExpandedFallback(false);
+      return;
+    }
+    if (containerRef.current && typeof containerRef.current.requestFullscreen === 'function') {
+      try {
+        await containerRef.current.requestFullscreen();
+        return;
+      } catch (_) {
+        // Fallback if Fullscreen API is blocked
+      }
+    }
+    setIsExpandedFallback(true);
+  }, [isExpandedFallback]);
+
+  const handleOpenFullPage = useCallback(() => {
+    const params = buildGraphSearchParams({
+      node: selectedPath || '',
+      q: searchQuery,
+      resolution: resolutionFilter,
+      hideNoise: hideNonSource,
+      neighborsOnly,
+      depth: neighborDepth,
+    });
+    const qs = params.toString();
+    navigate(`/repositories/${repoId}/graph${qs ? `?${qs}` : ''}`);
+  }, [navigate, repoId, selectedPath, searchQuery, resolutionFilter, hideNonSource, neighborsOnly, neighborDepth]);
 
   const styledNodes = useMemo(
     () =>
@@ -190,9 +358,10 @@ const DependencyGraphView = ({
         data: {
           ...node.data,
           isSelected: Boolean(selectedPath && node.data?.filePath === selectedPath),
+          zoomTier,
         },
       })),
-    [layoutNodes, selectedPath]
+    [layoutNodes, selectedPath, zoomTier]
   );
 
   const styledEdges = useMemo(
@@ -238,16 +407,20 @@ const DependencyGraphView = ({
   }, []);
 
   const isTruncated = pagesTruncated || builtGraph.truncated;
+  const activeFullscreen = isFullscreen || isExpandedFallback;
 
   return (
-    <div className="d-flex flex-column gap-2">
+    <div
+      ref={containerRef}
+      className={`d-flex flex-column gap-2 ${isExpandedFallback ? 'ct-graph-expanded' : ''}`}
+    >
       {/* Graph toolbar */}
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div className="d-flex flex-wrap align-items-center gap-2">
           <input
             type="text"
             className="form-control form-control-sm ct-dark-input"
-            style={{ width: '210px' }}
+            style={{ width: '190px' }}
             placeholder="Filter file or path..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -267,34 +440,99 @@ const DependencyGraphView = ({
             <option value="resolved">Resolved (internal)</option>
             <option value="unresolved">Unresolved (external)</option>
           </select>
-          {(searchQuery || selectedEdge) && (
+
+          <div className="form-check form-switch mb-0 ms-1 small">
+            <input
+              className="form-check-input"
+              type="checkbox"
+              id={`hide-noise-${fullPage ? 'full' : 'panel'}`}
+              checked={hideNonSource}
+              onChange={(e) => setHideNonSource(e.target.checked)}
+            />
+            <label
+              className="form-check-label ct-muted"
+              htmlFor={`hide-noise-${fullPage ? 'full' : 'panel'}`}
+            >
+              Hide tests / examples / docs
+            </label>
+          </div>
+
+          {(searchQuery || selectedEdge || neighborsOnly) && (
             <button
               type="button"
               className="btn btn-sm btn-outline-secondary"
               onClick={() => {
                 setSearchQuery('');
                 setSelectedEdge(null);
+                setNeighborsOnly(false);
               }}
             >
               Full Graph
             </button>
           )}
           {selectedPath && (
-            <button
-              type="button"
-              className="btn btn-sm btn-outline-info"
-              onClick={() => setSearchQuery(selectedPath)}
-              title="Focus graph on selected file and its neighbors"
-            >
-              Focus Selected
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-info"
+                onClick={() => setSearchQuery(selectedPath)}
+                title="Focus graph on selected file and its neighbors"
+              >
+                Focus Selected
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${neighborsOnly ? 'btn-info text-dark' : 'btn-outline-info'}`}
+                onClick={() => setNeighborsOnly((v) => !v)}
+                title="Show only 1 or 2 hop neighbors of selected node"
+              >
+                Show neighbors only
+              </button>
+              {neighborsOnly && (
+                <select
+                  className="form-select form-select-sm ct-dark-input"
+                  style={{ width: 'auto' }}
+                  value={neighborDepth}
+                  onChange={(e) => setNeighborDepth(Number(e.target.value) === 2 ? 2 : 1)}
+                  aria-label="Neighborhood hop depth"
+                >
+                  <option value={1}>1 hop</option>
+                  <option value={2}>2 hops</option>
+                </select>
+              )}
+            </>
           )}
         </div>
 
-        <div className="d-flex align-items-center gap-2 small ct-muted">
+        <div className="d-flex flex-wrap align-items-center gap-2 small ct-muted">
           <span>
             {styledNodes.length} nodes · {styledEdges.length} edges
           </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-secondary"
+            onClick={handleFitAll}
+            disabled={!rfInstance || styledNodes.length === 0}
+            title="Fit entire graph into view"
+          >
+            Fit all
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-secondary"
+            onClick={handleToggleFullscreen}
+          >
+            {activeFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+          </button>
+          {!fullPage && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-info"
+              onClick={handleOpenFullPage}
+            >
+              Open full page
+            </button>
+          )}
           {selectedPath && (
             <button
               type="button"
@@ -336,29 +574,31 @@ const DependencyGraphView = ({
 
       {!loading && !layoutLoading && !error && styledNodes.length === 0 && (
         <div className="ct-surface p-4 text-center ct-muted small">
-          {searchQuery
-            ? 'No matching files found in the dependency graph.'
+          {searchQuery || neighborsOnly || hideNonSource
+            ? 'No matching files found for the current graph filters.'
             : 'No dependency relationships found for the selected filter.'}
         </div>
       )}
 
       {!loading && !error && styledNodes.length > 0 && (
-        <div className="ct-graph-canvas">
+        <div className={`ct-graph-canvas ${fullPage ? 'ct-graph-canvas-full' : ''}`}>
           <ReactFlow
             nodes={styledNodes}
             edges={styledEdges}
             nodeTypes={NODE_TYPES}
             onNodeClick={handleNodeClick}
             onEdgeClick={handleEdgeClick}
+            onMoveEnd={handleMoveEnd}
             onInit={setRfInstance}
-            fitView
-            minZoom={0.15}
+            minZoom={0.1}
             maxZoom={2}
             proOptions={{ hideAttribution: true }}
           >
             <Background color="#30363d" gap={18} />
             <Controls className="ct-graph-controls" />
             <MiniMap
+              pannable
+              zoomable
               nodeColor={(n) => (n.data?.nodeType === 'external' ? '#d29922' : '#58a6ff')}
               maskColor="rgba(13, 17, 23, 0.75)"
               style={{ backgroundColor: '#161b22', border: '1px solid #30363d' }}

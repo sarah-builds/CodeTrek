@@ -1,6 +1,6 @@
 // client/src/pages/CodebaseExplorer.jsx
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { getRepository, getRepositoryTree, getFileContent, reindexRepositoryRag } from '../api/repositories';
 import {
   getAnalysisStatus,
@@ -25,6 +25,8 @@ const EMPTY_LIST_STATE = {
 
 const CodebaseExplorer = () => {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const initialFile = searchParams.get('file') || '';
 
   const [repo, setRepo] = useState(null);
   const [repoError, setRepoError] = useState('');
@@ -38,7 +40,7 @@ const CodebaseExplorer = () => {
   const [ragReindexing, setRagReindexing] = useState(false);
 
   const [activeTab, setActiveTab] = useState('file');
-  const [selectedPath, setSelectedPath] = useState('');
+  const [selectedPath, setSelectedPath] = useState(initialFile);
 
   const [fileAnalysis, setFileAnalysis] = useState(null);
   const [fileLoading, setFileLoading] = useState(false);

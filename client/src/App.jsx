@@ -7,6 +7,7 @@ import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import FileExplorer from './pages/FileExplorer';
 import CodebaseExplorer from './pages/CodebaseExplorer';
+import DependencyGraphPage from './pages/DependencyGraphPage';
 import ProtectedRoute from './components/ProtectedRoute';
 
 function App() {
@@ -37,6 +38,14 @@ function App() {
             element={
               <ProtectedRoute>
                 <CodebaseExplorer />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/repositories/:id/graph"
+            element={
+              <ProtectedRoute>
+                <DependencyGraphPage />
               </ProtectedRoute>
             }
           />
