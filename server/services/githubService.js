@@ -53,7 +53,7 @@ const MAX_FILE_SIZE_KB = 500; // per file
 const MAX_REPO_SOURCE_MB = 50 * 1024; // total eligible source content in KB
 
 // Helper regex for GitHub URL validation
-const GITHUB_URL_REGEX = /^(?:https?:\/\/github\.com\/|git@github\.com:)([^/]+)\/([^/.]+)(?:\.git)?$/i;
+const GITHUB_URL_REGEX = /^(?:https?:\/\/github\.com\/|git@github\.com:)([^/]+)\/([^/]+?)(?:\.git)?$/i;
 
 function parseGitHubUrl(url) {
   const match = url.match(GITHUB_URL_REGEX);
