@@ -168,6 +168,10 @@ async function getRepositoryTree(req, res) {
   const repo = await Repository.findById(req.params.id);
   if (!repo) return res.status(404).json({ message: 'Repository not found' });
   assertOwnership(req, repo);
+  return getRepositoryTreeForRepo(repo, res);
+}
+
+async function getRepositoryTreeForRepo(repo, res) {
 
   // Use activeIndexVersionId if indexing completed, otherwise pending version
   const versionId = repo.activeIndexVersionId || repo.pendingIndexVersionId;
@@ -213,6 +217,11 @@ async function getFileContent(req, res) {
   const repo = await Repository.findById(id);
   if (!repo) return res.status(404).json({ message: 'Repository not found' });
   assertOwnership(req, repo);
+
+  return getFileContentForRepo(repo, req, res);
+}
+
+async function getFileContentForRepo(repo, req, res) {
 
   if (!repo.activeIndexVersionId) {
     return res.status(404).json({ message: 'No active indexed version available' });
@@ -426,7 +435,9 @@ module.exports = {
   listRepositories,
   getRepository,
   getRepositoryTree,
+  getRepositoryTreeForRepo,
   getFileContent,
+  getFileContentForRepo,
   deleteRepository,
   reindexRag,
 };

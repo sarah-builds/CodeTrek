@@ -68,6 +68,9 @@ function formatUnresolvedReason(reason) {
 const ExplorerMainPanel = ({
   repoId,
   repoName,
+  demoMode = false,
+  initialQuestion = '',
+  suggestedQuestions = null,
   ragStatus,
   ragStage,
   ragErrorCode,
@@ -176,6 +179,9 @@ const ExplorerMainPanel = ({
           <AskAiPanel
             repoId={repoId}
             repoName={repoName}
+            demoMode={demoMode}
+            initialQuestion={initialQuestion}
+            suggestedQuestions={suggestedQuestions}
             ragStatus={ragStatus}
             ragStage={ragStage}
             ragErrorCode={ragErrorCode}
@@ -681,6 +687,7 @@ const ExplorerMainPanel = ({
               >
                 <DependencyGraphView
                   repoId={repoId}
+                  demoMode={demoMode}
                   hasPublishedAnalysis={hasPublishedAnalysis}
                   activeAnalysisVersionId={activeAnalysisVersionId}
                   selectedPath={selectedPath}

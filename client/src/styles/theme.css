@@ -1,0 +1,141 @@
+/* Shared dark SaaS design tokens & public UI styles */
+:root {
+  --ct-bg: #0B0F19;
+  --ct-bg-secondary: #111827;
+  --ct-panel: #151C2C;
+  --ct-accent: #38BDF8;
+  --ct-accent-secondary: #818CF8;
+  --ct-text: #F8FAFC;
+  --ct-text-muted: #94A3B8;
+  --ct-border: #273449;
+}
+
+.ct-public-shell {
+  background-color: var(--ct-bg);
+  color: var(--ct-text);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.ct-navbar {
+  background-color: rgba(11, 15, 25, 0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--ct-border);
+}
+
+.ct-navbar .nav-link {
+  color: var(--ct-text-muted);
+  font-size: 0.92rem;
+  transition: color 0.15s ease;
+}
+
+.ct-navbar .nav-link:hover,
+.ct-navbar .nav-link:focus-visible {
+  color: var(--ct-text);
+}
+
+.ct-section-alt {
+  background-color: var(--ct-bg-secondary);
+  border-top: 1px solid var(--ct-border);
+  border-bottom: 1px solid var(--ct-border);
+}
+
+.ct-card {
+  background-color: var(--ct-panel);
+  border: 1px solid var(--ct-border);
+  border-radius: 10px;
+  color: var(--ct-text);
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.ct-card:hover {
+  border-color: var(--ct-accent);
+  transform: translateY(-2px);
+}
+
+.ct-auth-card {
+  background-color: var(--ct-panel);
+  border: 1px solid var(--ct-border);
+  border-radius: 12px;
+  color: var(--ct-text);
+  width: 100%;
+  max-width: 420px;
+}
+
+.ct-text-muted {
+  color: var(--ct-text-muted) !important;
+}
+
+.ct-text-accent {
+  color: var(--ct-accent) !important;
+}
+
+.ct-step-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background-color: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: var(--ct-accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.ct-btn-accent {
+  background-color: var(--ct-accent);
+  border-color: var(--ct-accent);
+  color: #0B0F19;
+  font-weight: 600;
+}
+
+.ct-btn-accent:hover,
+.ct-btn-accent:focus-visible {
+  background-color: #7dd3fc;
+  border-color: #7dd3fc;
+  color: #0B0F19;
+}
+
+.ct-btn-outline {
+  background-color: transparent;
+  border: 1px solid var(--ct-border);
+  color: var(--ct-text);
+}
+
+.ct-btn-outline:hover,
+.ct-btn-outline:focus-visible {
+  border-color: var(--ct-accent);
+  color: var(--ct-accent);
+  background-color: rgba(56, 189, 248, 0.08);
+}
+
+.ct-input {
+  background-color: var(--ct-bg-secondary) !important;
+  border: 1px solid var(--ct-border) !important;
+  color: var(--ct-text) !important;
+}
+
+.ct-input::placeholder {
+  color: var(--ct-text-muted);
+  opacity: 0.7;
+}
+
+.ct-input:focus {
+  border-color: var(--ct-accent) !important;
+  box-shadow: 0 0 0 0.2rem rgba(56, 189, 248, 0.2) !important;
+}
+
+.ct-footer {
+  background-color: var(--ct-bg-secondary);
+  border-top: 1px solid var(--ct-border);
+  color: var(--ct-text-muted);
+}
+
+.ct-public-shell a:focus-visible,
+.ct-public-shell button:focus-visible {
+  outline: 2px solid var(--ct-accent);
+  outline-offset: 2px;
+}

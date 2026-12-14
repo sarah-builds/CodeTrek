@@ -8,11 +8,13 @@ const profileRouter = require('./routes/profile');
 const repositoryRouter = require('./routes/repository');
 const askRouter = require('./routes/ask');
 const analysisRouter = require('./routes/analysis');
+const demoRouter = require('./routes/demo');
 const { logger } = require('./utils/logger');
 const { errorHandler } = require('./middleware/errorHandler');
 const { recoverInterruptedRagJobs } = require('./jobs/ragJobRunner');
 
 const app = express();
+app.set('trust proxy', config.trustProxy);
 const PORT = config.port;
 
 // Middleware
@@ -48,6 +50,7 @@ app.use('/api/profile', profileRouter);
 app.use('/api/repositories/:id/analysis', analysisRouter);
 app.use('/api/repositories', repositoryRouter);
 app.use('/api/repositories/:id/ask', askRouter);
+app.use('/api/demo', demoRouter);
 
 let lastQdrantKeepAliveAt = 0;
 let lastQdrantStatus = 'skipped';

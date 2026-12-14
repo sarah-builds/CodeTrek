@@ -27,6 +27,13 @@ const envSchema = Joi.object({
   QDRANT_COLLECTION: Joi.string().default('code_chunks'),
   RAG_TOP_K: Joi.number().integer().min(1).max(20).default(5),
   GITHUB_TOKEN: Joi.string().allow('').optional(),
+  TRUST_PROXY: Joi.alternatives().try(Joi.boolean(), Joi.number().integer().min(0), Joi.string()).default(1),
+  DEMO_ASK_RATE_LIMIT_MAX: Joi.number().integer().min(1).default(5),
+  DEMO_ASK_RATE_LIMIT_WINDOW_MS: Joi.number().integer().min(1000).default(10 * 60 * 1000),
+  DEMO_ASK_DAILY_CAP: Joi.number().integer().min(1).default(150),
+  DEMO_ASK_MAX_QUESTION_LENGTH: Joi.number().integer().min(10).max(2000).default(500),
+  DEMO_ASK_TOP_K: Joi.number().integer().min(1).max(20).default(5),
+  DEMO_ASK_CACHE_TTL_MS: Joi.number().integer().min(1000).default(24 * 60 * 60 * 1000),
 }).unknown();
 
 function validateConfig(env = process.env) {
@@ -66,5 +73,12 @@ module.exports = {
   qdrantCollection: envVars.QDRANT_COLLECTION,
   ragTopK: envVars.RAG_TOP_K,
   githubToken: envVars.GITHUB_TOKEN || '',
+  trustProxy: envVars.TRUST_PROXY,
+  demoAskRateLimitMax: envVars.DEMO_ASK_RATE_LIMIT_MAX,
+  demoAskRateLimitWindowMs: envVars.DEMO_ASK_RATE_LIMIT_WINDOW_MS,
+  demoAskDailyCap: envVars.DEMO_ASK_DAILY_CAP,
+  demoAskMaxQuestionLength: envVars.DEMO_ASK_MAX_QUESTION_LENGTH,
+  demoAskTopK: envVars.DEMO_ASK_TOP_K,
+  demoAskCacheTtlMs: envVars.DEMO_ASK_CACHE_TTL_MS,
   validateConfig,
 };

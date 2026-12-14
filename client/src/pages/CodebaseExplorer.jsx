@@ -9,6 +9,17 @@ import {
   getDependencies,
   getCalls,
 } from '../api/analysis';
+import {
+  getDemoRepository,
+  getDemoRepositoryTree,
+  getDemoFileContent,
+  getDemoAnalysisStatus,
+  getDemoFileAnalysis,
+  getDemoSymbols,
+  getDemoDependencies,
+  getDemoCalls,
+} from '../api/demo';
+import { getSuggestedQuestionsForRepo } from '../data/demoQuestions';
 import FileTreeSidebar from '../components/explorer/FileTreeSidebar';
 import AnalysisStatusBanner from '../components/explorer/AnalysisStatusBanner';
 import ExplorerMainPanel from '../components/explorer/ExplorerMainPanel';
@@ -23,10 +34,21 @@ const EMPTY_LIST_STATE = {
   error: '',
 };
 
-const CodebaseExplorer = () => {
+const CodebaseExplorer = ({ demoMode = false }) => {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const initialFile = searchParams.get('file') || '';
+  const initialTab = searchParams.get('tab') || 'file';
+  const initialQuestion = searchParams.get('q') || '';
+
+  const fetchRepo = demoMode ? getDemoRepository : getRepository;
+  const fetchTree = demoMode ? getDemoRepositoryTree : getRepositoryTree;
+  const fetchContent = demoMode ? getDemoFileContent : getFileContent;
+  const fetchStatus = demoMode ? getDemoAnalysisStatus : getAnalysisStatus;
+  const fetchFileAst = demoMode ? getDemoFileAnalysis : getFileAnalysis;
+  const fetchSymbols = demoMode ? getDemoSymbols : getSymbols;
+  const fetchDeps = demoMode ? getDemoDependencies : getDependencies;
+  const fetchCalls = demoMode ? getDemoCalls : getCalls;
 
   const [repo, setRepo] = useState(null);
   const [repoError, setRepoError] = useState('');
@@ -39,7 +61,9 @@ const CodebaseExplorer = () => {
   const [statusError, setStatusError] = useState('');
   const [ragReindexing, setRagReindexing] = useState(false);
 
-  const [activeTab, setActiveTab] = useState('file');
+  const [activeTab, setActiveTab] = useState(
+    ['file', 'symbols', 'dependencies', 'calls', 'graph', 'ask'].includes(initialTab) ? initialTab : 'file'
+  );
   const [selectedPath, setSelectedPath] = useState(initialFile);
 
   const [fileAnalysis, setFileAnalysis] = useState(null);
@@ -77,8 +101,8 @@ const CodebaseExplorer = () => {
 
     try {
       const [repoRes, statusRes] = await Promise.all([
-        getRepository(id, signal),
-        getAnalysisStatus(id, signal),
+        fetchRepo(id, signal),
+        fetchStatus(id, signal),
       ]);
       setRepo(repoRes);
       setStatusData(statusRes);
@@ -93,7 +117,7 @@ const CodebaseExplorer = () => {
     }
 
     try {
-      const treeRes = await getRepositoryTree(id, signal);
+      const treeRes = await fetchTree(id, signal);
       setTreeData(treeRes);
     } catch (err) {
       if (err.name !== 'CanceledError') {
@@ -106,7 +130,7 @@ const CodebaseExplorer = () => {
     } finally {
       setTreeLoading(false);
     }
-  }, [id]);
+  }, [id, fetchRepo, fetchStatus, fetchTree]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -114,8 +138,9 @@ const CodebaseExplorer = () => {
     return () => controller.abort();
   }, [loadWorkspace]);
 
-  // Poll analysis & RAG status while queued or running
+  // Poll analysis & RAG status while queued or running (authenticated workspace only)
   useEffect(() => {
+    if (demoMode) return undefined;
     const st = statusData?.analysisStatus;
     const ragSt = repo?.ragStatus;
     const analysisActive = st === 'queued' || st === 'running';
@@ -136,7 +161,7 @@ const CodebaseExplorer = () => {
     }, 3000);
 
     return () => clearInterval(timer);
-  }, [id, statusData?.analysisStatus, repo?.ragStatus]);
+  }, [id, demoMode, statusData?.analysisStatus, repo?.ragStatus]);
 
   // Fetch selected file analysis
   useEffect(() => {
@@ -151,7 +176,7 @@ const CodebaseExplorer = () => {
       setFileLoading(true);
       setFileError('');
       try {
-        const data = await getFileAnalysis(id, selectedPath, controller.signal);
+        const data = await fetchFileAst(id, selectedPath, controller.signal);
         setFileAnalysis(data);
       } catch (err) {
         if (err.name !== 'CanceledError') {
@@ -168,11 +193,11 @@ const CodebaseExplorer = () => {
     }
     loadFile();
     return () => controller.abort();
-  }, [id, selectedPath, hasPublishedAnalysis, statusData?.activeAnalysisVersionId]);
+  }, [id, selectedPath, hasPublishedAnalysis, statusData?.activeAnalysisVersionId, fetchFileAst]);
 
   // Fetch selected file source content from active indexed version
   useEffect(() => {
-    if (!selectedPath || !repo?.indexingStatus || repo.indexingStatus !== 'completed') {
+    if (!selectedPath || (!demoMode && (!repo?.indexingStatus || repo.indexingStatus !== 'completed'))) {
       setSourceData(null);
       setSourceError('');
       setSourceErrorCode('');
@@ -185,7 +210,7 @@ const CodebaseExplorer = () => {
       setSourceError('');
       setSourceErrorCode('');
       try {
-        const data = await getFileContent(id, selectedPath, controller.signal);
+        const data = await fetchContent(id, selectedPath, controller.signal);
         setSourceData(data);
       } catch (err) {
         if (err.name !== 'CanceledError') {
@@ -199,7 +224,7 @@ const CodebaseExplorer = () => {
     }
     loadSource();
     return () => controller.abort();
-  }, [id, selectedPath, repo?.indexingStatus, repo?.activeCommitSha]);
+  }, [id, selectedPath, demoMode, repo?.indexingStatus, repo?.activeCommitSha, fetchContent]);
 
   const handleSelectFile = useCallback((path) => {
     setSelectedPath(path);
@@ -274,6 +299,7 @@ const CodebaseExplorer = () => {
   }, []);
 
   const handleReindexRag = useCallback(async () => {
+    if (demoMode) return;
     setRagReindexing(true);
     try {
       await reindexRepositoryRag(id);
@@ -284,7 +310,7 @@ const CodebaseExplorer = () => {
     } finally {
       setRagReindexing(false);
     }
-  }, [id]);
+  }, [id, demoMode]);
 
   // Fetch symbols when Symbols tab is active
   useEffect(() => {
@@ -293,7 +319,7 @@ const CodebaseExplorer = () => {
     async function loadSymbols() {
       setSymbolsState((prev) => ({ ...prev, loading: true, error: '' }));
       try {
-        const res = await getSymbols(id, { kind: symbolKind, page: symbolsPage, limit: 50 }, controller.signal);
+        const res = await fetchSymbols(id, { kind: symbolKind, page: symbolsPage, limit: 50 }, controller.signal);
         setSymbolsState({
           items: res.symbols || [],
           page: res.page || 1,
@@ -314,7 +340,7 @@ const CodebaseExplorer = () => {
     }
     loadSymbols();
     return () => controller.abort();
-  }, [id, activeTab, hasPublishedAnalysis, symbolKind, symbolsPage, statusData?.activeAnalysisVersionId]);
+  }, [id, activeTab, hasPublishedAnalysis, symbolKind, symbolsPage, statusData?.activeAnalysisVersionId, fetchSymbols]);
 
   // Fetch dependencies when Dependencies tab is active
   useEffect(() => {
@@ -323,7 +349,7 @@ const CodebaseExplorer = () => {
     async function loadDeps() {
       setDepsState((prev) => ({ ...prev, loading: true, error: '' }));
       try {
-        const res = await getDependencies(id, { resolved: depResolved, page: depsPage, limit: 100 }, controller.signal);
+        const res = await fetchDeps(id, { resolved: depResolved, page: depsPage, limit: 100 }, controller.signal);
         setDepsState({
           items: res.dependencies || [],
           page: res.page || 1,
@@ -344,7 +370,7 @@ const CodebaseExplorer = () => {
     }
     loadDeps();
     return () => controller.abort();
-  }, [id, activeTab, hasPublishedAnalysis, depResolved, depsPage, statusData?.activeAnalysisVersionId]);
+  }, [id, activeTab, hasPublishedAnalysis, depResolved, depsPage, statusData?.activeAnalysisVersionId, fetchDeps]);
 
   // Fetch calls when Calls tab is active
   useEffect(() => {
@@ -353,7 +379,7 @@ const CodebaseExplorer = () => {
     async function loadCalls() {
       setCallsState((prev) => ({ ...prev, loading: true, error: '' }));
       try {
-        const res = await getCalls(
+        const res = await fetchCalls(
           id,
           {
             callee: calleeFilter,
@@ -384,36 +410,44 @@ const CodebaseExplorer = () => {
     }
     loadCalls();
     return () => controller.abort();
-  }, [id, activeTab, hasPublishedAnalysis, calleeFilter, callTypeFilter, callResolvedFilter, callsPage, statusData?.activeAnalysisVersionId]);
+  }, [id, activeTab, hasPublishedAnalysis, calleeFilter, callTypeFilter, callResolvedFilter, callsPage, statusData?.activeAnalysisVersionId, fetchCalls]);
 
   return (
     <div className="ct-dark-shell d-flex flex-column">
       <header className="ct-topbar px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div className="d-flex align-items-center gap-3">
-          <Link to="/dashboard" className="btn btn-sm btn-outline-secondary">
-            ← Dashboard
+          <Link to={demoMode ? '/' : '/dashboard'} className="btn btn-sm btn-outline-secondary">
+            {demoMode ? '← Home' : '← Dashboard'}
           </Link>
           <div>
             <div className="fw-semibold d-flex align-items-center gap-2">
-              <span>{repo?.name || 'Codebase Explorer'}</span>
+              <span>{repo?.demoTitle || repo?.name || 'Codebase Explorer'}</span>
               {repo?.defaultBranch && (
                 <span className="badge bg-secondary bg-opacity-50 ct-mono" style={{ fontSize: '0.7rem' }}>
                   {repo.defaultBranch}
                 </span>
               )}
+              {demoMode && (
+                <span className="badge bg-info text-dark" style={{ fontSize: '0.68rem' }}>
+                  Demo
+                </span>
+              )}
             </div>
             {repo?.activeCommitSha && (
               <div className="small ct-muted ct-mono">
-                commit {repo.activeCommitSha.slice(0, 8)} · indexing: {repo.indexingStatus}
+                commit {repo.activeCommitSha.slice(0, 8)}
+                {!demoMode && repo?.indexingStatus ? ` · indexing: ${repo.indexingStatus}` : ''}
               </div>
             )}
           </div>
         </div>
 
         <div className="d-flex align-items-center gap-2">
-          <Link to={`/repositories/${id}/files`} className="btn btn-sm btn-outline-light">
-            File Explorer
-          </Link>
+          {!demoMode && (
+            <Link to={`/repositories/${id}/files`} className="btn btn-sm btn-outline-light">
+              File Explorer
+            </Link>
+          )}
           <button
             type="button"
             className="btn btn-sm btn-outline-info"
@@ -423,6 +457,23 @@ const CodebaseExplorer = () => {
           </button>
         </div>
       </header>
+
+      {demoMode && (
+        <div
+          className="px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2 border-bottom"
+          style={{
+            backgroundColor: 'rgba(56, 189, 248, 0.08)',
+            borderColor: 'rgba(56, 189, 248, 0.25)',
+          }}
+        >
+          <span className="small text-light">
+            Demo repository (read-only). Sign up to analyse your own repo
+          </span>
+          <Link to="/register" className="btn btn-sm btn-info fw-semibold">
+            Sign up free
+          </Link>
+        </div>
+      )}
 
       <main className="container-fluid py-3 flex-grow-1">
         {repoError && <div className="alert alert-danger py-2 small">{repoError}</div>}
@@ -450,7 +501,12 @@ const CodebaseExplorer = () => {
           <div className="col-12 col-lg-6">
             <ExplorerMainPanel
               repoId={id}
-              repoName={repo?.name}
+              repoName={repo?.demoTitle || repo?.name}
+              demoMode={demoMode}
+              initialQuestion={initialQuestion}
+              suggestedQuestions={
+                demoMode ? getSuggestedQuestionsForRepo(repo?.owner, repo?.name) : null
+              }
               ragStatus={repo?.ragStatus}
               ragStage={repo?.ragStage}
               ragErrorCode={repo?.ragErrorCode}
@@ -458,7 +514,7 @@ const CodebaseExplorer = () => {
               activeRagVersionId={repo?.activeRagVersionId}
               pendingRagVersionId={repo?.pendingRagVersionId}
               ragIndexedAt={repo?.ragIndexedAt}
-              onReindexRag={handleReindexRag}
+              onReindexRag={demoMode ? undefined : handleReindexRag}
               ragReindexing={ragReindexing}
               activeAnalysisVersionId={statusData?.activeAnalysisVersionId}
               activeTab={activeTab}

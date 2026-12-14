@@ -1,6 +1,7 @@
 // client/src/components/explorer/AskAiPanel.jsx
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { askRepository, askRepositoryStream } from '../../api/repositories';
+import { askDemoRepository, askDemoRepositoryStream } from '../../api/demo';
 
 const EXAMPLE_QUESTIONS = [
   'What is the main entry point of this repository?',
@@ -59,6 +60,9 @@ const RAG_STATUS_BADGES = {
 const AskAiPanel = ({
   repoId,
   repoName,
+  demoMode = false,
+  initialQuestion = '',
+  suggestedQuestions = null,
   ragStatus = 'none',
   ragStage = null,
   ragErrorCode = null,
@@ -71,14 +75,25 @@ const AskAiPanel = ({
   ragReindexing = false,
   onNavigateToCitation,
 }) => {
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(initialQuestion || '');
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (initialQuestion) {
+      setQuestion(initialQuestion);
+    }
+  }, [initialQuestion]);
+
+  const exampleQuestions =
+    Array.isArray(suggestedQuestions) && suggestedQuestions.length > 0
+      ? suggestedQuestions
+      : EXAMPLE_QUESTIONS;
+
   const trimmed = question.trim();
   const isTooLong = trimmed.length > 500;
-  const ragReady = Boolean(activeRagVersionId);
+  const ragReady = demoMode ? ragStatus === 'completed' : Boolean(activeRagVersionId);
   const canSubmit = ragReady && !loading && trimmed.length > 0 && !isTooLong;
 
   const submitQuestion = async (rawText) => {
@@ -99,8 +114,10 @@ const AskAiPanel = ({
 
     try {
       let data;
+      const askStreamFn = demoMode ? askDemoRepositoryStream : askRepositoryStream;
+      const askFn = demoMode ? askDemoRepository : askRepository;
       try {
-        data = await askRepositoryStream(repoId, text, {
+        data = await askStreamFn(repoId, text, {
           onDelta: (delta) => {
             setMessages((prev) =>
               prev.map((m) => (m.id === streamId ? { ...m, content: (m.content || '') + delta } : m))
@@ -109,7 +126,7 @@ const AskAiPanel = ({
         });
       } catch (streamErr) {
         if (streamErr?.response) throw streamErr;
-        data = await askRepository(repoId, text);
+        data = await askFn(repoId, text);
       }
 
       setMessages((prev) =>
@@ -164,7 +181,8 @@ const AskAiPanel = ({
           </div>
         </div>
         <div className="d-flex align-items-center gap-2">
-          {hasPublishedAnalysis &&
+          {!demoMode &&
+            hasPublishedAnalysis &&
             ragStatus !== 'queued' &&
             ragStatus !== 'running' &&
             !activeRagVersionId &&
@@ -194,7 +212,7 @@ const AskAiPanel = ({
         </div>
       </div>
 
-      {!activeRagVersionId && (
+      {!ragReady && (
         <div className="alert alert-secondary py-2 px-3 small mb-0">
           {ragStatus === 'queued'
             ? `RAG job is queued and waiting for the background worker${
@@ -228,7 +246,7 @@ const AskAiPanel = ({
               Answers are grounded in indexed repository code and include clickable file citations.
             </p>
             <div className="d-flex flex-column gap-2">
-              {EXAMPLE_QUESTIONS.map((example) => (
+              {exampleQuestions.map((example) => (
                 <button
                   key={example}
                   type="button"

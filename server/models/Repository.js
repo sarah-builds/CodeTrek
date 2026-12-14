@@ -46,6 +46,10 @@ const RepositorySchema = new mongoose.Schema({
   ragRetryAfter: { type: Date },
   ragIndexedAt: { type: Date },
   deletionRequestedAt: { type: Date },
+  isDemo: { type: Boolean, default: false, index: true },
+  demoTitle: { type: String, trim: true },
+  demoDescription: { type: String, trim: true },
+  demoSortOrder: { type: Number, default: 0 },
 }, { timestamps: true });
 
 // Ensure a user cannot add the same GitHub repo twice

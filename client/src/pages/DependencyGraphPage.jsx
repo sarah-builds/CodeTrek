@@ -3,10 +3,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { getRepository } from '../api/repositories';
 import { getAnalysisStatus } from '../api/analysis';
+import { getDemoRepository, getDemoAnalysisStatus } from '../api/demo';
 import DependencyGraphView from '../components/explorer/DependencyGraphView';
 import { buildGraphSearchParams, parseGraphSearchParams } from '../utils/dependencyGraph';
 
-const DependencyGraphPage = () => {
+const DependencyGraphPage = ({ demoMode = false }) => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -30,9 +31,11 @@ const DependencyGraphPage = () => {
       setLoading(true);
       setError('');
       try {
+        const fetchRepo = demoMode ? getDemoRepository : getRepository;
+        const fetchStatus = demoMode ? getDemoAnalysisStatus : getAnalysisStatus;
         const [repoRes, statusRes] = await Promise.all([
-          getRepository(id, controller.signal),
-          getAnalysisStatus(id, controller.signal),
+          fetchRepo(id, controller.signal),
+          fetchStatus(id, controller.signal),
         ]);
         setRepo(repoRes);
         setStatusData(statusRes);
@@ -46,7 +49,7 @@ const DependencyGraphPage = () => {
     }
     load();
     return () => controller.abort();
-  }, [id]);
+  }, [id, demoMode]);
 
   const handleStateChange = useCallback(
     (nextState) => {
@@ -61,9 +64,10 @@ const DependencyGraphPage = () => {
 
   const handleOpenFileView = useCallback(
     (path) => {
-      navigate(`/repositories/${id}/explorer?file=${encodeURIComponent(path)}`);
+      const basePath = demoMode ? `/demo/${id}` : `/repositories/${id}/explorer`;
+      navigate(`${basePath}?file=${encodeURIComponent(path)}`);
     },
-    [id, navigate]
+    [id, demoMode, navigate]
   );
 
   const hasPublishedAnalysis = Boolean(statusData?.activeAnalysisVersionId);
@@ -72,15 +76,21 @@ const DependencyGraphPage = () => {
     <div className="ct-dark-shell d-flex flex-column" style={{ minHeight: '100vh' }}>
       <header className="ct-topbar px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div className="d-flex align-items-center gap-3">
-          <Link to={`/repositories/${id}/explorer`} className="btn btn-sm btn-outline-secondary">
+          <Link to={demoMode ? `/demo/${id}` : `/repositories/${id}/explorer`} className="btn btn-sm btn-outline-secondary">
             ← Explorer
           </Link>
-          <Link to="/dashboard" className="btn btn-sm btn-outline-secondary">
-            Dashboard
-          </Link>
+          {demoMode ? (
+            <Link to="/register" className="btn btn-sm btn-info fw-semibold">
+              Sign up free
+            </Link>
+          ) : (
+            <Link to="/dashboard" className="btn btn-sm btn-outline-secondary">
+              Dashboard
+            </Link>
+          )}
           <div>
             <div className="fw-semibold d-flex align-items-center gap-2">
-              <span>{repo?.name || 'Dependency Graph'}</span>
+              <span>{repo?.demoTitle || repo?.name || 'Dependency Graph'}</span>
               {repo?.defaultBranch && (
                 <span className="badge bg-secondary bg-opacity-50 ct-mono" style={{ fontSize: '0.7rem' }}>
                   {repo.defaultBranch}
@@ -108,6 +118,7 @@ const DependencyGraphPage = () => {
         ) : (
           <DependencyGraphView
             repoId={id}
+            demoMode={demoMode}
             hasPublishedAnalysis={hasPublishedAnalysis}
             activeAnalysisVersionId={statusData?.activeAnalysisVersionId}
             selectedPath={selectedPath}

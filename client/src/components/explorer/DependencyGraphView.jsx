@@ -12,6 +12,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { getDependencies } from '../../api/analysis';
+import { getDemoDependencies } from '../../api/demo';
 import {
   buildDependencyGraph,
   buildGraphSearchParams,
@@ -113,6 +114,7 @@ const DependencyGraphView = ({
   onSelectFile,
   onOpenFileView,
   fullPage = false,
+  demoMode = false,
   initialState = null,
   onStateChange,
 }) => {
@@ -182,7 +184,8 @@ const DependencyGraphView = ({
             ? 'false'
             : undefined;
 
-        const firstPage = await getDependencies(
+        const fetchDepsFn = demoMode ? getDemoDependencies : getDependencies;
+        const firstPage = await fetchDepsFn(
           repoId,
           { resolved: apiResolved, page: 1, limit: DEPENDENCIES_PAGE_LIMIT },
           controller.signal
@@ -194,7 +197,7 @@ const DependencyGraphView = ({
 
         const pagesToFetch = Math.min(totalPages, MAX_FETCH_PAGES);
         for (let p = 2; p <= pagesToFetch; p += 1) {
-          const nextPage = await getDependencies(
+          const nextPage = await fetchDepsFn(
             repoId,
             { resolved: apiResolved, page: p, limit: DEPENDENCIES_PAGE_LIMIT },
             controller.signal
@@ -215,7 +218,7 @@ const DependencyGraphView = ({
 
     fetchAllGraphDeps();
     return () => controller.abort();
-  }, [repoId, hasPublishedAnalysis, activeAnalysisVersionId, resolutionFilter]);
+  }, [repoId, hasPublishedAnalysis, activeAnalysisVersionId, resolutionFilter, demoMode]);
 
   const builtGraph = useMemo(
     () => buildDependencyGraph(rawDeps, { resolutionFilter }),
@@ -348,8 +351,8 @@ const DependencyGraphView = ({
       depth: neighborDepth,
     });
     const qs = params.toString();
-    navigate(`/repositories/${repoId}/graph${qs ? `?${qs}` : ''}`);
-  }, [navigate, repoId, selectedPath, searchQuery, resolutionFilter, hideNonSource, neighborsOnly, neighborDepth]);
+    navigate(`${demoMode ? '/demo' : '/repositories'}/${repoId}/graph${qs ? `?${qs}` : ''}`);
+  }, [navigate, repoId, demoMode, selectedPath, searchQuery, resolutionFilter, hideNonSource, neighborsOnly, neighborDepth]);
 
   const styledNodes = useMemo(
     () =>

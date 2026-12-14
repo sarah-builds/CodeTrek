@@ -191,6 +191,10 @@ function validateFilePath(filePath) {
  */
 async function getAnalysisStatus(req, res) {
   const repo = await getRepoAndAssertOwnership(req);
+  return getAnalysisStatusForRepo(repo, req, res);
+}
+
+async function getAnalysisStatusForRepo(repo, req, res) {
 
   // Pick the target job: pending version if active/queued/failed, otherwise active version
   let targetVersionId = repo.pendingAnalysisVersionId || repo.activeAnalysisVersionId;
@@ -236,6 +240,10 @@ async function getAnalysisStatus(req, res) {
  */
 async function getFileAnalysis(req, res) {
   const repo = await getRepoAndAssertOwnership(req);
+  return getFileAnalysisForRepo(repo, req, res);
+}
+
+async function getFileAnalysisForRepo(repo, req, res) {
 
   if (!repo.activeAnalysisVersionId) {
     return res.status(404).json({ message: 'No published analysis results available' });
@@ -293,6 +301,10 @@ async function getFileAnalysis(req, res) {
  */
 async function getSymbols(req, res) {
   const repo = await getRepoAndAssertOwnership(req);
+  return getSymbolsForRepo(repo, req, res);
+}
+
+async function getSymbolsForRepo(repo, req, res) {
 
   if (!repo.activeAnalysisVersionId) {
     return res.status(404).json({ message: 'No published analysis results available' });
@@ -375,6 +387,10 @@ async function getSymbols(req, res) {
  */
 async function getDependencies(req, res) {
   const repo = await getRepoAndAssertOwnership(req);
+  return getDependenciesForRepo(repo, req, res);
+}
+
+async function getDependenciesForRepo(repo, req, res) {
 
   if (!repo.activeAnalysisVersionId) {
     return res.status(404).json({ message: 'No published analysis results available' });
@@ -467,6 +483,10 @@ async function getDependencies(req, res) {
  */
 async function getCalls(req, res) {
   const repo = await getRepoAndAssertOwnership(req);
+  return getCallsForRepo(repo, req, res);
+}
+
+async function getCallsForRepo(repo, req, res) {
 
   if (!repo.activeAnalysisVersionId) {
     return res.status(404).json({ message: 'No published analysis results available' });
@@ -590,6 +610,11 @@ module.exports = {
   getSymbols,
   getDependencies,
   getCalls,
+  getAnalysisStatusForRepo,
+  getFileAnalysisForRepo,
+  getSymbolsForRepo,
+  getDependenciesForRepo,
+  getCallsForRepo,
   // Exported helpers for testing validation logic directly
   _helpers: {
     validateFilePath,
