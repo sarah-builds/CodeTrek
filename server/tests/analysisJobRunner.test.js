@@ -21,11 +21,14 @@ const AnalysisJob = require('../models/AnalysisJob');
 const AnalysisResult = require('../models/AnalysisResult');
 const User = require('../models/User');
 
+
+
 const {
   createAndEnqueueAnalysisJob,
   enqueueAnalysisJob,
   cancelAnalysisJobForRepository,
   _setAnalyseFileInWorker,
+  _setEnqueueRagJob,
   _internal,
 } = require('../jobs/analysisJobRunner');
 
@@ -58,6 +61,7 @@ beforeEach(async () => {
   await User.deleteMany({});
   _resetForTesting();
   _setAnalyseFileInWorker(null);
+  _setEnqueueRagJob(null);
   fetchFileContent.mockReset();
 
   owner = await User.create({
@@ -192,6 +196,8 @@ describe('Analysis Job Runner (Phase 5 & 6B Lifecycle)', () => {
       order.push(sha);
       return 'export const v = 1;';
     });
+
+     _setEnqueueRagJob(jest.fn().mockResolvedValue(null));
 
     const jobId = await createAndEnqueueAnalysisJob({
       repositoryId: repo._id,

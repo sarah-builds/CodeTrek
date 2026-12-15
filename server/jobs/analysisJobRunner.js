@@ -245,7 +245,7 @@ async function runAnalysisJob(jobId, ctx, abortSignal) {
         importsTruncated: false,
         exportsTruncated: false,
         callsTruncated: false,
-        parseError: { message: err.message },
+        parseError: String(err?.message || err),
       };
     }
 

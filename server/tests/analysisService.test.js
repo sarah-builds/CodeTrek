@@ -46,6 +46,38 @@ describe('analyseFile', () => {
     expect(reactSyms[0].name).toBe('MyComponent');
   });
 
+  test('parses JSX inside .js files', () => {
+  const src = `
+    import React from 'react';
+
+    function LoginPage() {
+      return (
+        <div className="login">
+          <h1>Welcome</h1>
+          <button>Login</button>
+        </div>
+      );
+    }
+
+    export default LoginPage;
+  `;
+
+  const result = analyseFile(
+    src,
+    'src/component/Login.js',
+    makeKnownPaths('src/component/Login.js')
+  );
+
+  expect(result.parseError).toBeNull();
+
+  const component = result.symbols.find(
+    s => s.name === 'LoginPage' && s.kind === 'reactComponent'
+  );
+
+  expect(component).toBeDefined();
+  expect(result.imports.some(i => i.source === 'react')).toBe(true);
+});
+
   test('handles ESM imports and resolves relative paths', () => {
     const src = `import foo from './utils/foo.js';\n    import { bar as baz } from '../lib/bar';`;
     const known = makeKnownPaths('src/utils/foo.js', 'lib/bar.js');
@@ -86,6 +118,7 @@ describe('analyseFile', () => {
     const src = `function broken( { return;`;
     const result = analyseFile(src, 'src/bad.js', makeKnownPaths('src/bad.js'));
     expect(result.parseError).not.toBeNull();
+    expect(typeof result.parseError).toBe('string');
     expect(result.symbols).toHaveLength(0);
   });
 

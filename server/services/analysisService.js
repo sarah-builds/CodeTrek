@@ -110,15 +110,21 @@ function analyseFile(source, filePath, knownPaths = new Set()) {
   };
 
   const ext = path.extname(filePath).toLowerCase();
-  const plugins = [];
-  if (ext === '.jsx' || ext === '.tsx') plugins.push('jsx');
-  if (ext === '.ts' || ext === '.tsx') plugins.push('typescript');
+const plugins = [];
+
+if (['.js', '.jsx', '.tsx'].includes(ext)) {
+  plugins.push('jsx');
+}
+
+if (['.ts', '.tsx'].includes(ext)) {
+  plugins.push('typescript');
+}
 
   let ast;
   try {
     ast = parser.parse(source, { sourceType: 'unambiguous', plugins, ranges: true });
   } catch (err) {
-    result.parseError = { message: err.message, loc: err.loc || null };
+   result.parseError = String(err?.message || err);
     return result;
   }
 
