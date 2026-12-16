@@ -34,7 +34,7 @@ const Register = () => {
   };
 
   return (
-    <div className="ct-public-shell">
+    <div className="ct-public-shell ct-auth-page">
       <PublicNavbar />
       <main className="flex-grow-1 d-flex align-items-center justify-content-center py-5 px-3">
         <div className="ct-auth-card p-4 p-sm-5 shadow-sm">

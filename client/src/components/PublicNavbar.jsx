@@ -2,14 +2,15 @@
 import React, { useContext } from 'react';
 import { Link } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
+import ThemeToggle from './ThemeToggle';
 
 export const BrandLogo = ({ size = 24 }) => (
   <span className="d-inline-flex align-items-center gap-2 fw-bold" style={{ color: 'var(--ct-text)' }}>
     <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-      <rect width="32" height="32" rx="7" fill="#151C2C" stroke="#273449" strokeWidth="1.5" />
-      <path d="M11 10L6 16L11 22" stroke="#38BDF8" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M21 10L26 16L21 22" stroke="#818CF8" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M18 8L14 24" stroke="#F8FAFC" strokeWidth="2" strokeLinecap="round" />
+      <rect width="32" height="32" rx="8" fill="var(--logo-bg)" />
+      <path d="M11 10L6 16L11 22" stroke="var(--logo-fg)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M21 10L26 16L21 22" stroke="var(--logo-fg)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M18 8L14 24" stroke="var(--logo-detail)" strokeWidth="2" strokeLinecap="round" />
     </svg>
     <span>Codetrek</span>
   </span>
@@ -19,7 +20,7 @@ const PublicNavbar = () => {
   const { user, loading } = useContext(AuthContext);
 
   return (
-    <nav className="navbar navbar-expand-md navbar-dark sticky-top ct-navbar py-2" aria-label="Primary navigation">
+    <nav className="navbar navbar-expand-md sticky-top ct-navbar py-2" aria-label="Primary navigation">
       <div className="container">
         <Link className="navbar-brand" to="/">
           <BrandLogo />
@@ -57,14 +58,15 @@ const PublicNavbar = () => {
           </ul>
 
           <div className="d-flex align-items-center gap-2">
+            <ThemeToggle />
             {!loading && user ? (
               <Link to="/dashboard" className="btn btn-sm ct-btn-accent px-3">
-                Dashboard
+                Open Dashboard
               </Link>
             ) : (
               <>
                 <Link to="/login" className="btn btn-sm ct-btn-outline px-3">
-                  Login
+                  Log in
                 </Link>
                 <Link to="/register" className="btn btn-sm ct-btn-accent px-3">
                   Get started

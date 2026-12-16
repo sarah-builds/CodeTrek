@@ -52,13 +52,13 @@ function formatLineRange(startLine, endLine) {
 }
 
 const RAG_STATUS_BADGES = {
-  completed: 'bg-success',
-  running: 'bg-info text-dark',
-  queued: 'bg-warning text-dark',
-  failed: 'bg-danger',
-  skipped: 'bg-secondary',
-  cancelled: 'bg-secondary',
-  none: 'bg-secondary',
+  completed: 'ct-status-badge ct-status-completed',
+  running: 'ct-status-badge ct-status-running',
+  queued: 'ct-status-badge ct-status-queued',
+  failed: 'ct-status-badge ct-status-failed',
+  skipped: 'ct-status-badge ct-status-skipped',
+  cancelled: 'ct-status-badge ct-status-cancelled',
+  none: 'ct-status-badge ct-status-none',
 };
 
 const AskAiPanel = ({
@@ -216,7 +216,7 @@ const AskAiPanel = ({
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
           <div className="d-flex align-items-center gap-2">
-            <h6 className="mb-0 text-light">Ask AI</h6>
+            <h6 className="mb-0">Ask AI</h6>
             <span
               className={`badge ${RAG_STATUS_BADGES[ragStatus] || 'bg-secondary'}`}
               style={{ fontSize: '0.68rem' }}
@@ -268,7 +268,7 @@ const AskAiPanel = ({
       </div>
 
       {!ragReady && (
-        <div className="alert alert-secondary py-2 px-3 small mb-0">
+        <div className="ct-neutral-alert ct-stage-notice small mb-0">
           {ragStatus === 'queued'
             ? `RAG job is queued and waiting for the background worker${
                 pendingRagVersionId ? ` (${pendingRagVersionId.slice(0, 8)})` : ''
@@ -294,7 +294,7 @@ const AskAiPanel = ({
       <div className="d-flex flex-column gap-2 flex-grow-1">
         {messages.length === 0 && !loading && (
           <div className="ct-surface p-3">
-            <div className="small fw-semibold text-light mb-2">
+            <div className="small fw-semibold mb-2">
               Example questions
             </div>
             <p className="small ct-muted mb-2">
@@ -305,14 +305,14 @@ const AskAiPanel = ({
                 <button
                   key={chip.question}
                   type="button"
-                  className="btn btn-sm btn-outline-info text-start d-flex justify-content-between align-items-center gap-2"
+                  className="btn btn-sm ct-ask-chip d-flex justify-content-between align-items-center gap-2"
                   disabled={!ragReady || loading}
                   onClick={() => handleChipClick(chip)}
                 >
                   <span>{chip.question}</span>
                   {demoMode && (
                     <span
-                      className={`badge ${chip.preGenerated ? 'bg-success bg-opacity-75' : 'bg-secondary bg-opacity-50'}`}
+                      className={`badge ${chip.preGenerated ? 'ct-instant-badge' : 'ct-live-badge'}`}
                       style={{ fontSize: '0.65rem', flexShrink: 0 }}
                     >
                       {chip.preGenerated ? 'Instant' : 'Live'}
@@ -327,33 +327,33 @@ const AskAiPanel = ({
         {messages.map((msg) => (
           <div
             key={msg.id}
-            className={`ct-surface p-3 ${
-              msg.role === 'user' ? 'border-info border-opacity-50' : ''
+            className={`ct-ask-message p-3 ${
+              msg.role === 'user' ? 'ct-ask-message-user' : 'ct-ask-message-assistant'
             }`}
           >
             <div className="d-flex justify-content-between align-items-center mb-1 gap-2">
               <div className="d-flex align-items-center gap-2">
                 <span
                   className={`small fw-semibold ${
-                    msg.role === 'user' ? 'text-info' : 'text-success'
+                    msg.role === 'user' ? 'ct-ask-user-label' : 'ct-ask-assistant-label'
                   }`}
                 >
                   {msg.role === 'user' ? 'You' : 'Codetrek AI'}
                 </span>
                 {msg.role === 'assistant' && msg.preGenerated && (
-                  <span className="badge bg-secondary bg-opacity-50 text-light" style={{ fontSize: '0.66rem' }}>
+                  <span className="badge ct-neutral-badge" style={{ fontSize: '0.66rem' }}>
                     Pre-generated answer (reviewed)
                   </span>
                 )}
               </div>
               {msg.role === 'assistant' && msg.insufficientContext && (
-                <span className="badge bg-warning text-dark" style={{ fontSize: '0.68rem' }}>
+                <span className="badge ct-neutral-badge" style={{ fontSize: '0.68rem' }}>
                   Limited context
                 </span>
               )}
             </div>
 
-            <div className="small text-light" style={{ whiteSpace: 'pre-wrap' }}>
+            <div className={`ct-ask-message-body small ${msg.streaming ? 'ct-ask-streaming' : ''}`}>
               {msg.content}
             </div>
 
@@ -370,7 +370,7 @@ const AskAiPanel = ({
                       <button
                         key={`${cit.filePath}-${cit.startLine}-${cit.endLine}-${idx}`}
                         type="button"
-                        className="btn btn-sm btn-outline-info ct-mono py-0 px-2"
+                        className="btn btn-sm ct-citation-link ct-mono py-0 px-2"
                         style={{ fontSize: '0.75rem' }}
                         onClick={() => onNavigateToCitation?.(cit)}
                         title={`Open ${cit.filePath} in File View`}
@@ -403,7 +403,7 @@ const AskAiPanel = ({
         <div className="input-group">
           <input
             type="text"
-            className="form-control form-control-sm bg-dark text-light border-secondary"
+          className="form-control form-control-sm ct-workspace-input"
             placeholder={ragReady ? 'Ask a question about this repository...' : 'Ask AI is disabled until RAG indexing completes'}
             aria-label="Ask a question about this repository"
             value={question}

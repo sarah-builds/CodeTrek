@@ -13,6 +13,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { getDependencies } from '../../api/analysis';
 import { getDemoDependencies } from '../../api/demo';
+import { useTheme } from '../../context/ThemeContext';
 import {
   buildDependencyGraph,
   buildGraphSearchParams,
@@ -29,6 +30,7 @@ import {
 const READABLE_MIN_ZOOM = 0.65;
 
 function FileGraphNode({ data }) {
+  const { theme } = useTheme();
   const isExternal = data.nodeType === 'external';
   const isSelected = Boolean(data.isSelected);
   const zoomTier = data.zoomTier || 'full';
@@ -37,7 +39,7 @@ function FileGraphNode({ data }) {
   if (zoomTier === 'dot') {
     return (
       <div
-        className={`ct-graph-node ct-graph-node-dot ${isExternal ? 'ct-graph-node-external' : 'ct-graph-node-file'} ${
+        className={`ct-graph-node ct-graph-node-dot ${isExternal ? 'ct-graph-node-external' : 'ct-graph-node-file'} ${data.isNeighbor ? 'ct-graph-node-neighbor' : ''} ${
           isSelected ? 'ct-graph-node-selected' : ''
         }`}
         title={tooltip}
@@ -48,7 +50,7 @@ function FileGraphNode({ data }) {
           style={{
             width: '10px',
             height: '10px',
-            backgroundColor: isSelected ? '#58a6ff' : isExternal ? '#d29922' : '#8b949e',
+            backgroundColor: isSelected ? (theme === 'dark' ? '#000000' : '#ffffff') : '#777777',
           }}
         />
         <Handle type="source" position={Position.Right} className="ct-graph-handle" />
@@ -59,7 +61,7 @@ function FileGraphNode({ data }) {
   if (zoomTier === 'short') {
     return (
       <div
-        className={`ct-graph-node ct-graph-node-compact ${isExternal ? 'ct-graph-node-external' : 'ct-graph-node-file'} ${
+        className={`ct-graph-node ct-graph-node-compact ${isExternal ? 'ct-graph-node-external' : 'ct-graph-node-file'} ${data.isNeighbor ? 'ct-graph-node-neighbor' : ''} ${
           isSelected ? 'ct-graph-node-selected' : ''
         }`}
         title={tooltip}
@@ -77,7 +79,7 @@ function FileGraphNode({ data }) {
 
   return (
     <div
-      className={`ct-graph-node ${isExternal ? 'ct-graph-node-external' : 'ct-graph-node-file'} ${
+      className={`ct-graph-node ${isExternal ? 'ct-graph-node-external' : 'ct-graph-node-file'} ${data.isNeighbor ? 'ct-graph-node-neighbor' : ''} ${
         isSelected ? 'ct-graph-node-selected' : ''
       }`}
       title={tooltip}
@@ -118,6 +120,7 @@ const DependencyGraphView = ({
   initialState = null,
   onStateChange,
 }) => {
+  const { theme } = useTheme();
   const navigate = useNavigate();
   const containerRef = useRef(null);
 
@@ -355,16 +358,26 @@ const DependencyGraphView = ({
   }, [navigate, repoId, demoMode, selectedPath, searchQuery, resolutionFilter, hideNonSource, neighborsOnly, neighborDepth]);
 
   const styledNodes = useMemo(
-    () =>
-      layoutNodes.map((node) => ({
+    () => {
+      const selectedNodeId = layoutNodes.find((node) => node.data?.filePath === selectedPath)?.id;
+      const neighborIds = new Set();
+      if (selectedNodeId) {
+        layoutEdges.forEach((edge) => {
+          if (edge.source === selectedNodeId) neighborIds.add(edge.target);
+          if (edge.target === selectedNodeId) neighborIds.add(edge.source);
+        });
+      }
+      return layoutNodes.map((node) => ({
         ...node,
         data: {
           ...node.data,
           isSelected: Boolean(selectedPath && node.data?.filePath === selectedPath),
+          isNeighbor: neighborIds.has(node.id),
           zoomTier,
         },
-      })),
-    [layoutNodes, selectedPath, zoomTier]
+      }));
+    },
+    [layoutNodes, layoutEdges, selectedPath, zoomTier]
   );
 
   const styledEdges = useMemo(
@@ -373,10 +386,8 @@ const DependencyGraphView = ({
         const isResolved = Boolean(edge.data?.resolved);
         const isEdgeSelected = selectedEdge?.id === edge.id;
         const stroke = isEdgeSelected
-          ? '#f0f6fc'
-          : isResolved
-          ? '#58a6ff'
-          : '#d29922';
+          ? (theme === 'dark' ? '#ffffff' : '#111111')
+          : (theme === 'dark' ? (isResolved ? '#b3b3b3' : '#666666') : '#666666');
 
         return {
           ...edge,
@@ -392,7 +403,7 @@ const DependencyGraphView = ({
           },
         };
       }),
-    [layoutEdges, selectedEdge]
+    [layoutEdges, selectedEdge, theme]
   );
 
   const handleNodeClick = useCallback(
@@ -422,7 +433,7 @@ const DependencyGraphView = ({
         <div className="d-flex flex-wrap align-items-center gap-2">
           <input
             type="text"
-            className="form-control form-control-sm ct-dark-input"
+            className="form-control form-control-sm ct-workspace-input"
             style={{ width: '190px' }}
             placeholder="Filter file or path..."
             value={searchQuery}
@@ -430,7 +441,7 @@ const DependencyGraphView = ({
             aria-label="Filter dependency graph by file or path"
           />
           <select
-            className="form-select form-select-sm ct-dark-input"
+            className="form-select form-select-sm ct-workspace-input"
             style={{ width: 'auto' }}
             value={resolutionFilter}
             onChange={(e) => {
@@ -485,7 +496,7 @@ const DependencyGraphView = ({
               </button>
               <button
                 type="button"
-                className={`btn btn-sm ${neighborsOnly ? 'btn-info text-dark' : 'btn-outline-info'}`}
+                className={`btn btn-sm ${neighborsOnly ? 'btn-dark' : 'btn-outline-secondary'}`}
                 onClick={() => setNeighborsOnly((v) => !v)}
                 title="Show only 1 or 2 hop neighbors of selected node"
               >
@@ -493,7 +504,7 @@ const DependencyGraphView = ({
               </button>
               {neighborsOnly && (
                 <select
-                  className="form-select form-select-sm ct-dark-input"
+                  className="form-select form-select-sm ct-workspace-input"
                   style={{ width: 'auto' }}
                   value={neighborDepth}
                   onChange={(e) => setNeighborDepth(Number(e.target.value) === 2 ? 2 : 1)}
@@ -586,6 +597,7 @@ const DependencyGraphView = ({
       {!loading && !error && styledNodes.length > 0 && (
         <div className={`ct-graph-canvas ${fullPage ? 'ct-graph-canvas-full' : ''}`}>
           <ReactFlow
+            colorMode={theme}
             nodes={styledNodes}
             edges={styledEdges}
             nodeTypes={NODE_TYPES}
@@ -597,14 +609,14 @@ const DependencyGraphView = ({
             maxZoom={2}
             proOptions={{ hideAttribution: true }}
           >
-            <Background color="#30363d" gap={18} />
+            <Background color={theme === 'dark' ? '#333333' : '#e5e5e5'} gap={18} />
             <Controls className="ct-graph-controls" />
             <MiniMap
               pannable
               zoomable
-              nodeColor={(n) => (n.data?.nodeType === 'external' ? '#d29922' : '#58a6ff')}
-              maskColor="rgba(13, 17, 23, 0.75)"
-              style={{ backgroundColor: '#161b22', border: '1px solid #30363d' }}
+              nodeColor={(n) => (n.data?.isSelected ? (theme === 'dark' ? '#ffffff' : '#0a0a0a') : n.data?.isNeighbor ? (theme === 'dark' ? '#b3b3b3' : '#666666') : (theme === 'dark' ? '#424242' : '#b8b8b8'))}
+              maskColor={theme === 'dark' ? 'rgba(0, 0, 0, 0.55)' : 'rgba(92, 92, 92, 0.12)'}
+              style={{ backgroundColor: theme === 'dark' ? '#111111' : '#ffffff', border: `1px solid ${theme === 'dark' ? '#3a3a3a' : '#d4d4d4'}` }}
             />
           </ReactFlow>
         </div>
@@ -623,7 +635,7 @@ const DependencyGraphView = ({
             </div>
             <button
               type="button"
-              className="btn-close btn-close-white btn-sm"
+              className="btn-close btn-sm"
               aria-label="Close edge details"
               onClick={() => setSelectedEdge(null)}
             />

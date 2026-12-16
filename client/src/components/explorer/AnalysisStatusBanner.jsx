@@ -2,11 +2,11 @@
 import React from 'react';
 
 const STATUS_BADGES = {
-  completed: 'bg-success',
-  running: 'bg-info text-dark',
-  queued: 'bg-warning text-dark',
-  failed: 'bg-danger',
-  none: 'bg-secondary',
+  completed: 'ct-status-badge ct-status-completed',
+  running: 'ct-status-badge ct-status-running',
+  queued: 'ct-status-badge ct-status-queued',
+  failed: 'ct-status-badge ct-status-failed',
+  none: 'ct-status-badge ct-status-none',
 };
 
 const AnalysisStatusBanner = ({ statusData, loading, error }) => {
@@ -39,7 +39,7 @@ const AnalysisStatusBanner = ({ statusData, loading, error }) => {
     staleResults,
   } = statusData;
 
-  const badgeClass = STATUS_BADGES[analysisStatus] || 'bg-secondary';
+  const badgeClass = STATUS_BADGES[analysisStatus] || 'ct-status-badge';
 
   return (
     <div className="ct-panel p-2 px-3 mb-3">
@@ -48,7 +48,7 @@ const AnalysisStatusBanner = ({ statusData, loading, error }) => {
           <span className="small fw-semibold">Analysis</span>
           <span className={`badge ${badgeClass}`}>{analysisStatus}</span>
           {staleResults && (
-            <span className="badge bg-warning text-dark">
+            <span className="badge ct-neutral-badge">
               Showing previous published version
             </span>
           )}
@@ -73,13 +73,13 @@ const AnalysisStatusBanner = ({ statusData, loading, error }) => {
       )}
 
       {(analysisStatus === 'queued' || analysisStatus === 'running') && !activeAnalysisVersionId && (
-        <div className="small text-info mt-2">
+        <div className="small ct-status-running-text mt-2">
           Analysis is currently {analysisStatus}. Results will appear here once the job completes.
         </div>
       )}
 
       {analysisStatus === 'failed' && (
-        <div className="small text-danger mt-2">
+        <div className="small ct-muted mt-2">
           Latest analysis failed{errorMessage ? `: ${errorMessage}` : '.'}
           {activeAnalysisVersionId ? ' Previous published results remain available.' : ''}
         </div>

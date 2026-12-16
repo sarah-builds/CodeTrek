@@ -196,7 +196,7 @@ const ExplorerMainPanel = ({
           />
         ) : !hasPublishedAnalysis ? (
           <div className="ct-surface p-4 text-center ct-muted">
-            <h6 className="text-light mb-2">Analysis Results Unavailable</h6>
+            <h6 className="mb-2">Analysis Results Unavailable</h6>
             <p className="mb-0 small">
               No published analysis version is available yet. Once analysis completes, you can inspect
               file symbols, dependencies, and call sites here.
@@ -208,7 +208,7 @@ const ExplorerMainPanel = ({
               <div>
                 {!selectedPath && (
                   <div className="ct-surface p-4 text-center ct-muted">
-                    <h6 className="text-light mb-2">Select a File</h6>
+                    <h6 className="mb-2">Select a File</h6>
                     <p className="mb-0 small">
                       Choose any file from the left navigation tree, or switch to the Symbols,
                       Dependencies, or Calls tabs to explore repository-wide analysis.
@@ -278,7 +278,7 @@ const ExplorerMainPanel = ({
                       </div>
                       {fileAnalysis.symbols?.length > 0 ? (
                         <div className="table-responsive">
-                          <table className="table table-sm table-hover ct-table-dark mb-0">
+                          <table className="table table-sm table-hover ct-data-table mb-0">
                             <thead>
                               <tr>
                                 <th>Name</th>
@@ -318,7 +318,7 @@ const ExplorerMainPanel = ({
                       </div>
                       {fileAnalysis.calls?.length > 0 ? (
                         <div className="table-responsive">
-                          <table className="table table-sm table-hover ct-table-dark mb-0">
+                          <table className="table table-sm table-hover ct-data-table mb-0">
                             <thead>
                               <tr>
                                 <th>Callee</th>
@@ -374,7 +374,7 @@ const ExplorerMainPanel = ({
                   <label className="small ct-muted mb-0" htmlFor="symbolKindSelect">Kind:</label>
                   <select
                     id="symbolKindSelect"
-                    className="form-select form-select-sm ct-dark-input"
+                    className="form-select form-select-sm ct-workspace-input"
                     style={{ width: 'auto' }}
                     value={symbolKind}
                     onChange={(e) => onSymbolKindChange(e.target.value)}
@@ -399,7 +399,7 @@ const ExplorerMainPanel = ({
                 {!symbolsState.loading && !symbolsState.error && (
                   <>
                     <div className="table-responsive">
-                      <table className="table table-sm table-hover ct-table-dark mb-0">
+                      <table className="table table-sm table-hover ct-data-table mb-0">
                         <thead>
                           <tr>
                             <th>Name</th>
@@ -463,7 +463,7 @@ const ExplorerMainPanel = ({
                   <label className="small ct-muted mb-0" htmlFor="depResolvedSelect">Resolution:</label>
                   <select
                     id="depResolvedSelect"
-                    className="form-select form-select-sm ct-dark-input"
+                    className="form-select form-select-sm ct-workspace-input"
                     style={{ width: 'auto' }}
                     value={depResolved}
                     onChange={(e) => onDepResolvedChange(e.target.value)}
@@ -486,7 +486,7 @@ const ExplorerMainPanel = ({
                 {!depsState.loading && !depsState.error && (
                   <>
                     <div className="table-responsive">
-                      <table className="table table-sm table-hover ct-table-dark mb-0">
+                      <table className="table table-sm table-hover ct-data-table mb-0">
                         <thead>
                           <tr>
                             <th>Source</th>
@@ -543,7 +543,7 @@ const ExplorerMainPanel = ({
                   <div className="d-flex flex-wrap align-items-center gap-2">
                     <input
                       type="text"
-                      className="form-control form-control-sm ct-dark-input"
+                      className="form-control form-control-sm ct-workspace-input"
                       style={{ maxWidth: '220px' }}
                       placeholder="Exact callee name..."
                       value={calleeFilter}
@@ -551,7 +551,7 @@ const ExplorerMainPanel = ({
                       aria-label="Filter by callee name"
                     />
                     <select
-                      className="form-select form-select-sm ct-dark-input"
+                      className="form-select form-select-sm ct-workspace-input"
                       style={{ width: 'auto' }}
                       value={callTypeFilter}
                       onChange={(e) => onCallTypeFilterChange(e.target.value)}
@@ -564,7 +564,7 @@ const ExplorerMainPanel = ({
                       ))}
                     </select>
                     <select
-                      className="form-select form-select-sm ct-dark-input"
+                      className="form-select form-select-sm ct-workspace-input"
                       style={{ width: 'auto' }}
                       value={callResolvedFilter}
                       onChange={(e) => onCallResolvedFilterChange(e.target.value)}
@@ -575,7 +575,7 @@ const ExplorerMainPanel = ({
                       <option value="false">Unresolved only</option>
                     </select>
                   </div>
-                  <span className="badge bg-secondary bg-opacity-50 text-light">
+                  <span className="badge ct-neutral-badge">
                     Conservative AST resolution (unresolved = raw syntactic call)
                   </span>
                 </div>
@@ -592,7 +592,7 @@ const ExplorerMainPanel = ({
                 {!callsState.loading && !callsState.error && (
                   <>
                     <div className="table-responsive">
-                      <table className="table table-sm table-hover ct-table-dark mb-0">
+                      <table className="table table-sm table-hover ct-data-table mb-0">
                         <thead>
                           <tr>
                             <th>Callee</th>

@@ -6,6 +6,7 @@ import { getAnalysisStatus } from '../api/analysis';
 import { getDemoRepository, getDemoAnalysisStatus } from '../api/demo';
 import DependencyGraphView from '../components/explorer/DependencyGraphView';
 import { buildGraphSearchParams, parseGraphSearchParams } from '../utils/dependencyGraph';
+import ThemeToggle from '../components/ThemeToggle';
 
 const DependencyGraphPage = ({ demoMode = false }) => {
   const { id } = useParams();
@@ -73,7 +74,7 @@ const DependencyGraphPage = ({ demoMode = false }) => {
   const hasPublishedAnalysis = Boolean(statusData?.activeAnalysisVersionId);
 
   return (
-    <div className="ct-dark-shell d-flex flex-column" style={{ minHeight: '100vh' }}>
+    <div className="ct-workspace-shell d-flex flex-column" style={{ minHeight: '100vh' }}>
       <header className="ct-topbar px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div className="d-flex align-items-center gap-3">
           <Link to={demoMode ? `/demo/${id}` : `/repositories/${id}/explorer`} className="btn btn-sm btn-outline-secondary">
@@ -102,6 +103,7 @@ const DependencyGraphPage = ({ demoMode = false }) => {
             )}
           </div>
         </div>
+        <ThemeToggle />
       </header>
 
       <main className="container-fluid py-2 flex-grow-1 d-flex flex-column">

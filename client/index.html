@@ -3,11 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Codetrek — Codebase Explorer, Dependency Graph &amp; AI Q&amp;A</title>
+  <title>Codetrek — Understand your codebase</title>
   <meta
     name="description"
-    content="Explore any public GitHub repository with AST static analysis, an interactive dependency graph, and grounded AI chat that cites exact files and lines."
+    content="Paste a public JavaScript or TypeScript GitHub repository. Explore its dependency graph and ask questions answered with exact files and lines."
   />
+  <script>
+    (function () {
+      var theme = 'dark';
+      try {
+        var saved = window.localStorage.getItem('codetrek-theme');
+        if (saved === 'dark' || saved === 'light') theme = saved;
+      } catch (_) {
+        theme = 'dark';
+      }
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <!-- Bootstrap 5 CSS -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" crossorigin="anonymous" />

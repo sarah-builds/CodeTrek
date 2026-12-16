@@ -45,7 +45,7 @@ const AnalysisInspectorPanel = ({
                 {statusData ? `${statusData.filesAnalysed}/${statusData.filesTotal}` : '—'}
               </dd>
             </dl>
-            <hr style={{ borderColor: '#30363d' }} />
+            <hr className="ct-divider" />
             <p className="ct-muted mb-0">
               Select a source file from the left sidebar to inspect its symbols, imports, exports, and call sites.
             </p>
@@ -157,7 +157,7 @@ const AnalysisInspectorPanel = ({
               {fileAnalysis.exports?.length > 0 ? (
                 <ul className="list-unstyled mb-0 ct-mono" style={{ fontSize: '0.78rem' }}>
                   {fileAnalysis.exports.slice(0, 15).map((exp, idx) => (
-                    <li key={idx} className="py-1 border-bottom" style={{ borderColor: '#21262d' }}>
+                    <li key={idx} className="py-1 border-bottom ct-border-bottom">
                       <span className="text-info">{exp.exportedName}</span>
                       {exp.kind && <span className="ct-muted ms-2">({exp.kind})</span>}
                     </li>
@@ -173,7 +173,7 @@ const AnalysisInspectorPanel = ({
               {fileAnalysis.imports?.length > 0 ? (
                 <ul className="list-unstyled mb-0 ct-mono" style={{ fontSize: '0.78rem' }}>
                   {fileAnalysis.imports.slice(0, 15).map((imp, idx) => (
-                    <li key={idx} className="py-1 border-bottom text-truncate" style={{ borderColor: '#21262d' }} title={imp.source}>
+                    <li key={idx} className="py-1 border-bottom text-truncate ct-border-bottom" title={imp.source}>
                       <span>{imp.source}</span>
                       {imp.resolvedPath && (
                         <span className="ct-muted ms-1">→ {imp.resolvedPath}</span>

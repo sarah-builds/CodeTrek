@@ -3,6 +3,7 @@ import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import { listRepositories, createRepository, deleteRepository } from '../api/repositories';
+import ThemeToggle from '../components/ThemeToggle';
 
 const Dashboard = () => {
   const { user, logout, loading } = useContext(AuthContext);
@@ -68,7 +69,7 @@ const Dashboard = () => {
   }
 
   return (
-    <div className="container py-5">
+    <div className="container py-5 ct-dashboard">
       <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
           <h2 className="mb-1">Dashboard</h2>
@@ -76,9 +77,10 @@ const Dashboard = () => {
             Welcome, <strong>{user?.name}</strong> ({user?.email})
           </p>
         </div>
-        <button className="btn btn-danger" onClick={logout}>
-          Logout
-        </button>
+        <div className="d-flex align-items-center gap-2">
+          <ThemeToggle />
+          <button className="btn btn-outline-secondary" onClick={logout}>Log out</button>
+        </div>
       </div>
 
       <div className="card mb-4">
@@ -130,8 +132,9 @@ const Dashboard = () => {
                 >
                   <div>
                     <div className="fw-semibold">{repo.name}</div>
-                    <div className="small text-muted">
-                      Branch: {repo.defaultBranch} · Indexing: {repo.indexingStatus}
+                    <div className="small text-muted d-flex flex-wrap align-items-center gap-2 mt-1">
+                      <span>Branch: <span className="ct-mono">{repo.defaultBranch}</span></span>
+                      <span className={`ct-status-badge ct-status-${repo.indexingStatus || 'none'}`} aria-label={`Indexing status: ${repo.indexingStatus}`}>{repo.indexingStatus}</span>
                     </div>
                   </div>
                   <div className="d-flex flex-wrap gap-2">
@@ -149,7 +152,7 @@ const Dashboard = () => {
                     </Link>
                     <button
                       type="button"
-                      className="btn btn-sm btn-outline-danger"
+                      className="btn btn-sm btn-outline-secondary"
                       onClick={() => handleDeleteRepository(repo.id)}
                     >
                       Delete

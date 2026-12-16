@@ -10,11 +10,13 @@ import FileExplorer from './pages/FileExplorer';
 import CodebaseExplorer from './pages/CodebaseExplorer';
 import DependencyGraphPage from './pages/DependencyGraphPage';
 import ProtectedRoute from './components/ProtectedRoute';
+import { ThemeProvider } from './context/ThemeContext';
 
 function App() {
   return (
     <Router>
-      <AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/demo/:id" element={<CodebaseExplorer demoMode />} />
@@ -56,7 +58,8 @@ function App() {
           {/* Default redirect */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </AuthProvider>
+        </AuthProvider>
+      </ThemeProvider>
     </Router>
   );
 }

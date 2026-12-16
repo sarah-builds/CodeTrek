@@ -24,6 +24,7 @@ import FileTreeSidebar from '../components/explorer/FileTreeSidebar';
 import AnalysisStatusBanner from '../components/explorer/AnalysisStatusBanner';
 import ExplorerMainPanel from '../components/explorer/ExplorerMainPanel';
 import AnalysisInspectorPanel from '../components/explorer/AnalysisInspectorPanel';
+import ThemeToggle from '../components/ThemeToggle';
 
 const EMPTY_LIST_STATE = {
   items: [],
@@ -422,7 +423,7 @@ const CodebaseExplorer = ({ demoMode = false }) => {
   }, [id, activeTab, hasPublishedAnalysis, calleeFilter, callTypeFilter, callResolvedFilter, callsPage, statusData?.activeAnalysisVersionId, fetchCalls]);
 
   return (
-    <div className="ct-dark-shell d-flex flex-column">
+    <div className="ct-workspace-shell d-flex flex-column">
       <header className="ct-topbar px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div className="d-flex align-items-center gap-3">
           <Link to={demoMode ? '/' : '/dashboard'} className="btn btn-sm btn-outline-secondary">
@@ -452,14 +453,15 @@ const CodebaseExplorer = ({ demoMode = false }) => {
         </div>
 
         <div className="d-flex align-items-center gap-2">
+          <ThemeToggle />
           {!demoMode && (
-            <Link to={`/repositories/${id}/files`} className="btn btn-sm btn-outline-light">
+            <Link to={`/repositories/${id}/files`} className="btn btn-sm btn-outline-secondary">
               File Explorer
             </Link>
           )}
           <button
             type="button"
-            className="btn btn-sm btn-outline-info"
+            className="btn btn-sm btn-outline-secondary"
             onClick={() => loadWorkspace()}
           >
             Refresh
@@ -468,14 +470,8 @@ const CodebaseExplorer = ({ demoMode = false }) => {
       </header>
 
       {demoMode && (
-        <div
-          className="px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2 border-bottom"
-          style={{
-            backgroundColor: 'rgba(56, 189, 248, 0.08)',
-            borderColor: 'rgba(56, 189, 248, 0.25)',
-          }}
-        >
-          <span className="small text-light">
+        <div className="ct-demo-banner px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2 border-bottom">
+          <span className="small">
             Demo repository (read-only). Sign up to analyse your own repo
           </span>
           <Link to="/register" className="btn btn-sm btn-info fw-semibold">
@@ -487,15 +483,15 @@ const CodebaseExplorer = ({ demoMode = false }) => {
       <main className="container-fluid py-3 flex-grow-1">
         {notFound ? (
           <div className="ct-surface p-4 text-center my-4 mx-auto" style={{ maxWidth: '520px' }}>
-            <h5 className="text-light mb-2">Demo repository not found</h5>
+            <h5 className="mb-2">Demo repository not found</h5>
             <p className="small ct-muted mb-3">
               {repoError || 'This demo repository is unavailable or does not exist.'}
             </p>
             <div className="d-flex justify-content-center gap-2">
-              <Link to="/" className="btn btn-sm btn-outline-info">
+              <Link to="/" className="btn btn-sm btn-outline-secondary">
                 Back to live demos
               </Link>
-              <Link to="/register" className="btn btn-sm btn-info fw-semibold">
+              <Link to="/register" className="btn btn-sm btn-primary fw-semibold">
                 Sign up free
               </Link>
             </div>

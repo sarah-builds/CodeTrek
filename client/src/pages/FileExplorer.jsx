@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { getRepository, getRepositoryTree } from '../api/repositories';
 import FileTreeSidebar from '../components/explorer/FileTreeSidebar';
+import ThemeToggle from '../components/ThemeToggle';
 
 const FileExplorer = () => {
   const { id } = useParams();
@@ -40,7 +41,7 @@ const FileExplorer = () => {
   }, [id]);
 
   return (
-    <div className="ct-dark-shell d-flex flex-column">
+    <div className="ct-workspace-shell d-flex flex-column">
       <header className="ct-topbar px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div className="d-flex align-items-center gap-3">
           <Link to="/dashboard" className="btn btn-sm btn-outline-secondary">
@@ -55,9 +56,10 @@ const FileExplorer = () => {
             )}
           </div>
         </div>
-        <Link to={`/repositories/${id}/explorer`} className="btn btn-sm btn-primary">
-          Open Codebase Explorer
-        </Link>
+        <div className="d-flex align-items-center gap-2">
+          <ThemeToggle />
+          <Link to={`/repositories/${id}/explorer`} className="btn btn-sm btn-primary">Open Codebase Explorer</Link>
+        </div>
       </header>
 
       <main className="container-fluid py-3 flex-grow-1">

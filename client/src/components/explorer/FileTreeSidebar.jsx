@@ -84,7 +84,7 @@ function TreeNode({ name, node, pathPrefix, selectedPath, onSelectFile, depth, f
     >
       <span className="text-truncate flex-grow-1">{name}</span>
       {skipped && (
-        <span className="badge bg-secondary bg-opacity-50 text-light" style={{ fontSize: '0.65rem' }}>
+        <span className="badge ct-neutral-badge" style={{ fontSize: '0.65rem' }}>
           skip
         </span>
       )}
@@ -103,10 +103,10 @@ const FileTreeSidebar = ({ tree, loading, error, selectedPath, onSelectFile }) =
       <div className="ct-panel-header d-flex justify-content-between align-items-center">
         <span>Files</span>
       </div>
-      <div className="p-2 border-bottom" style={{ borderColor: '#30363d' }}>
+      <div className="p-2 border-bottom ct-border-bottom">
         <input
           type="text"
-          className="form-control form-control-sm ct-dark-input"
+          className="form-control form-control-sm ct-workspace-input"
           placeholder="Filter files..."
           value={filter}
           onChange={(e) => setFilter(e.target.value)}

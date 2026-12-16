@@ -12,6 +12,12 @@ const DEMO_QUESTIONS_BY_REPO = {
     'How do request and response interceptors work?',
     'How does Axios handle request cancellation and errors?',
   ],
+    'abhi01-01/shopie.': [
+    'What is the main entry point of this repository?',
+    'How are core modules and dependencies structured?',
+    'How does user authentication and role-based access work in Shopie?',
+    'How does the shopping cart and checkout/payment flow work?',
+  ],
   'reduxjs/redux': [
     'How does createStore manage application state?',
     'What happens internally when dispatch is called?',
