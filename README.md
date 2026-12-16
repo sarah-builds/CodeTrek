@@ -1,283 +1,264 @@
 <div align="center">
 
-# Codetrek
+<h1>
+  <img src="docs/images/codetrek-logo.svg" alt="CodeTrek logo" width="40" height="40" />
+  CodeTrek
+</h1>
 
-### Stop scrolling through code. Start understanding it.
-
-An AI-powered codebase explorer. Paste a public JavaScript/TypeScript GitHub repository, explore its dependency graph, and ask questions answered with **exact files and line numbers**.
-
-**[Live demo → codetrek.onrender.com](https://codetrek.onrender.com/)**
-
-<!-- Add a hero screenshot or GIF here, e.g. docs/images/hero.png -->
-<!-- ![Codetrek screenshot](docs/images/hero.png) -->
+<h3>Understand any codebase. Trace how it fits together.</h3>
 
 </div>
 
----
+CodeTrek is an AI-powered codebase explorer that turns a public GitHub repository into a navigable view of its structure, dependencies, symbols, and call relationships. It also lets developers ask natural-language questions about the code and receive answers grounded in retrieved source files, with file and line citations.
 
-## Table of contents
-
-- [Why Codetrek](#why-codetrek)
-- [Features](#features)
-- [Try it without signing up](#try-it-without-signing-up)
-- [How it works](#how-it-works)
-- [Architecture](#architecture)
-- [Tech stack](#tech-stack)
-- [Engineering highlights](#engineering-highlights)
-- [Security and privacy](#security-and-privacy)
-- [Known limitations](#known-limitations)
-- [Getting started](#getting-started)
-- [Demo mode operations](#demo-mode-operations)
-- [Testing](#testing)
-- [Roadmap](#roadmap)
-- [Author](#author)
+<p align="center">
+  <a href="https://codetrek.onrender.com/"><strong>Live Demo</strong></a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/sarah-builds/CodeTrek"><strong>Source Code</strong></a>
+</p>
 
 ---
 
-## Why Codetrek
+## The problem
 
-Joining a new project, contributing to open source, or entering a hackathon usually means opening dozens of files just to learn where things live. Documentation is often outdated, and a plain chatbot can confidently invent files that do not exist.
+Joining an unfamiliar codebase often means spending hours jumping between folders, tracing imports, searching for function definitions, and trying to understand how the pieces connect.
 
-Codetrek combines two things to avoid that:
+CodeTrek brings these discovery workflows into one workspace. Instead of only searching for text, developers can inspect the repository structure, explore relationships extracted from source code, and ask questions with evidence they can open and verify.
 
-1. **Verified static analysis.** Source code is parsed into an AST. Imports, exports, symbols and call sites are extracted from the code itself, so the dependency graph shows relationships that are actually in the code.
-2. **Grounded AI answers (RAG).** Questions are answered from retrieved code chunks, with citations that link to the exact file and line range, so you can check every claim.
+## What you can do with CodeTrek
 
-## Features
-
-| | |
-|---|---|
-| **Repository ingestion** | Paste a public GitHub URL. Codetrek fetches the tree and source files at a specific commit. |
-| **Static analysis** | AST-based extraction of symbols, imports, exports and call sites for JS, JSX, TS and TSX. |
-| **Interactive dependency graph** | Pan, zoom, focus on a file, show neighbors (1 or 2 hops), hide tests/examples/docs, and open a full-page view. Resolved and unresolved/external imports look different. |
-| **File explorer and code viewer** | Browse the tree, search files, and read syntax-highlighted source with line numbers. |
-| **Ask AI with citations** | Natural-language questions answered with streaming responses and clickable citations that jump to the cited lines. |
-| **Public demos** | Pre-indexed repositories you can explore without an account, with reviewed example answers that load instantly. |
-| **Light and dark themes** | Black theme by default with a toggle for light. |
-
-## Try it without signing up
-
-Open **[codetrek.onrender.com](https://codetrek.onrender.com/)** and choose a demo from the *Live demos* section. Demo repositories are already indexed, so the file tree, graph and example questions load right away.
-
-> The free hosting instance can go to sleep when idle, so the very first request after a quiet period may take a little while to wake up.
-
-<!-- List your current demo repositories here, for example:
-- Express: routing, middleware, server setup
-- ...
--->
+- **Explore a GitHub repository** — add a public repository and let CodeTrek fetch and index its contents.
+- **Navigate the file structure** — browse the repository through a searchable file explorer and inspect source files.
+- **Inspect symbols** — discover functions, arrow functions, classes, methods, and React components extracted from supported source files.
+- **Trace dependencies** — inspect imports and dependency relationships between files.
+- **Explore call sites** — inspect direct and method calls found during static analysis.
+- **Visualize the codebase** — explore relationships through an interactive dependency graph.
+- **Ask AI about the code** — ask questions in natural language and receive answers grounded in retrieved repository context, with clickable file and line citations.
+- **Try curated demos** — explore prepared public repositories, including Express, Axios, and Shopie, without first importing your own repository.
 
 ## How it works
 
-```
-GitHub URL
-   │
-   ▼
-Fetch repository metadata, tree and source files (pinned to a commit SHA)
-   │
-   ▼
-Static analysis (AST): symbols, imports, exports, call sites
-   │
-   ├──► Dependency graph + file explorer
-   │
-   ▼
-Chunk code (function/class boundaries, accurate line ranges)
-   │
-   ▼
-Embed chunks  ──►  Vector store (Qdrant)
-   │
-   ▼
-Question ──► embed ──► retrieve top-K chunks ──► LLM answer ──► citations (file + lines)
-```
-
-Indexing a **new** repository is a one-time cost, because results are stored. Opening an already-indexed repository only reads saved data.
+1. **Connect a repository** — provide a public GitHub repository URL.
+2. **Index and analyse** — CodeTrek fetches the repository tree and source files, then runs background indexing and static analysis.
+3. **Explore relationships** — Babel-based analysis extracts code symbols, imports, exports, and calls for the explorer views and graph.
+4. **Build the AI search index** — source code is chunked, embedded, and stored in Qdrant for semantic retrieval.
+5. **Ask and verify** — a question is embedded and matched against the active repository index. Gemini generates a grounded response, and returned citations are checked against the retrieved code chunks before being shown.
 
 ## Architecture
 
 ```mermaid
-flowchart LR
-  U["User / Browser"] --> C["React + Vite client"]
-  C -->|"REST and SSE"| S["Express API"]
-  S --> M[("MongoDB Atlas")]
-  S --> Q[("Qdrant Cloud")]
-  S --> G["GitHub API"]
-  S --> E["Embeddings - Jina"]
-  S --> L["LLM - Gemini"]
+flowchart TD
+    A["Public GitHub Repository"] --> B["Repository Fetching and Indexing"]
+    B --> C["MongoDB"]
+    B --> D["Static Code Analysis"]
+    D --> E["Symbols, Imports, Exports, Calls"]
+    E --> F["Dependency Graph"]
+    D --> G["Code Chunking"]
+    G --> H["Jina Embeddings"]
+    H --> I[("Qdrant Vector Store")]
 
-  subgraph jobs ["Background jobs"]
-    A["Analysis worker pool"]
-    R["RAG indexing queue"]
-  end
-
-  S --> A
-  S --> R
-  A --> M
-  R --> E
-  R --> Q
+    U["Developer Question"] --> Q["Query Embedding"]
+    Q --> I
+    I --> R["Relevant Code Chunks"]
+    R --> L["Gemini Answer Generation"]
+    L --> V["Citation Validation"]
+    V --> O["Answer with File and Line References"]
 ```
 
-- **Modular monolith.** Authentication, GitHub integration, analysis, graph building, chunking, embeddings, retrieval, LLM and chat live in separate services behind one Express API.
-- **Background indexing.** Analysis and RAG indexing run as queued jobs with progress stages, cancellation, and startup recovery of interrupted jobs.
-- **Two stores.** MongoDB holds users, repositories, file metadata, graph data, jobs, chat sessions and the embedding cache. Qdrant holds code-chunk vectors.
+### Retrieval and answer grounding
 
-## Tech stack
+CodeTrek uses a Retrieval-Augmented Generation (RAG) workflow:
 
-**Frontend:** React, Vite, JavaScript, Bootstrap 5, React Router, React Flow (`@xyflow/react`), Monaco-style code viewer
+- **Embeddings:** Jina `jina-embeddings-v3` with 768-dimensional vectors in the current configured setup.
+- **Vector search:** Qdrant stores code chunks and retrieves relevant passages for a question.
+- **Answer generation:** Google Gemini generates the natural-language response using retrieved code context.
+- **Repository isolation:** retrieval is scoped to the requesting user, selected repository, and its active RAG version.
+- **Citation checks:** file paths and line ranges returned by the model are validated against retrieved chunks. Invalid or unsupported citations are discarded.
 
-**Backend:** Node.js, Express, Mongoose, Octokit (GitHub), Babel parser and traverse (AST), Jest
+Repository source code is treated as untrusted context. CodeTrek uses it to answer questions; it does not execute repository code as part of the Q&A flow.
 
-**Data:** MongoDB Atlas, Qdrant Cloud
+## Demo repositories
 
-**AI:** Jina embeddings (`jina-embeddings-v3`), Gemini for answer generation, retrieval-augmented generation (RAG)
+Try CodeTrek with the curated examples available in the live application:
 
-**Hosting:** Render (web service), all on free tiers
+| Repository | Explore |
+|---|---|
+| **Express** | Routing, middleware, and server setup |
+| **Axios** | Instances, interceptors, cancellation, and errors |
+| **Shopie** | Application architecture, authentication, cart, and checkout flows |
 
-## Engineering highlights
+In demo mode, an approved pre-generated answer can be served as **Instant**. Questions without an approved answer use the **Live** RAG pipeline. Custom questions remain available through the live Q&A experience.
 
-Things this project had to solve for real, not just in theory:
+## Technology stack
 
-- **Verified vs inferred relationships.** The graph is built from parsed imports. The LLM is never asked to invent dependencies.
-- **Citation integrity.** Chunks keep their file path, commit SHA and line range. Pre-generated demo answers are validated so every citation points to a real file and valid lines.
-- **Provider abstraction and index versioning.** Embedding providers sit behind one interface. Each published index records its provider, model, dimensions and vector collection, so a question is always embedded with the same model as the index. If they cannot match, the API asks for a re-index instead of returning wrong results.
-- **Free-tier quota handling.** A shared token and request limiter paces embedding calls, honors `Retry-After`, and **fails fast on daily-quota errors** instead of retrying uselessly. A content-hash **embedding cache** means unchanged chunks are never embedded twice, and filtering of lockfiles, minified and generated files reduces the chunk count.
-- **Queue reliability.** A self-deadlock in the job queue was found and fixed, interrupted jobs are recovered on startup, and the UI shows real stages (fetching, embedding, upserting) rather than a vague "running".
-- **Safe publishing.** A failed indexing run can never replace the previously active index.
-- **Streaming answers.** Server-sent events stream the answer, with a non-streaming fallback.
+| Layer | Technologies |
+|---|---|
+| Frontend | React 18, Vite 5, Bootstrap 5, React Router, Axios |
+| Graph visualization | `@xyflow/react`, ELK.js |
+| Backend | Node.js, Express 4 |
+| Static analysis | `@babel/parser`, `@babel/traverse` |
+| Data and persistence | MongoDB, Mongoose |
+| Semantic retrieval | Jina Embeddings v3, Qdrant |
+| Answer generation | Google Gemini API |
+| GitHub integration | GitHub REST API, Octokit |
+| Background processing | `p-queue` |
+| Validation and observability | Joi, Pino |
+| Backend testing | Jest, Supertest, MongoDB Memory Server |
 
-## Security and privacy
-
-- Passwords are hashed. Authentication uses JWT in HttpOnly cookies.
-- Repository APIs verify ownership on every request.
-- Codetrek **never executes repository code**. It only reads and parses files.
-- Repository content is treated as untrusted input to the LLM, to reduce prompt-injection risk.
-- Secrets are kept in environment variables and are never logged or exposed to the client.
-- Public demo routes are separate from authenticated routes, are **read-only**, work only for repositories explicitly flagged as demos, and are protected by per-IP rate limits, a daily cap, a question length limit and answer caching.
-
-## Known limitations
-
-Being upfront about these:
-
-- **Public repositories only.** Private repository support (GitHub App) is planned but not implemented.
-- **JavaScript and TypeScript only** (JS, JSX, TS, TSX). Other languages are not analyzed yet.
-- **Free-tier infrastructure.** Indexing a new repository can take around 10 to 15 minutes, and embedding and answer generation are subject to free-tier rate limits and daily quotas.
-- **Cold starts.** The free hosting instance sleeps when idle.
-- **Static analysis, not runtime tracing.** The graph shows what is statically visible in the code. Dynamic imports and runtime behavior may not appear.
-- Demo repositories are pinned to the commit they were indexed at.
-
-## Getting started
+## Run locally
 
 ### Prerequisites
 
-- Node.js (current LTS recommended) and npm
-- A MongoDB database (MongoDB Atlas free tier works)
-- A Qdrant instance (Qdrant Cloud free tier works)
-- A [Jina AI](https://jina.ai/) API key for embeddings
-- A Google Gemini API key for answer generation
+- Node.js and npm
+- A MongoDB database (MongoDB Atlas or a local MongoDB instance)
+- A Qdrant instance (Qdrant Cloud or local)
+- A Jina API key for embeddings when using the Jina provider
+- A Google Gemini API key for AI answer generation
+- GitHub access to the public repositories you want to index; a GitHub token is optional but can help with API rate limits
 
-### 1. Clone and install
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/sarah-builds/CodeTrek.git
 cd CodeTrek
-
-cd server && npm install
-cd ../client && npm install
 ```
 
-### 2. Configure environment variables
+### 2. Install dependencies
 
-Create `server/.env` (never commit this file). Check `server/config/index.js` for the exact variable names and defaults. The list below is a guide:
+```bash
+npm install --prefix server
+npm install --prefix client
+```
 
-```env
-# Database
-MONGODB_URI=<your MongoDB connection string>
+### 3. Configure the backend
 
-# Auth
-JWT_SECRET=<a long random secret>
+Create `server/.env` and add your own credentials. The following is a template for the current Jina-based RAG configuration:
 
-# Vector store
-QDRANT_URL=<your Qdrant cluster URL>
-QDRANT_API_KEY=<your Qdrant API key>
-QDRANT_COLLECTION=code_chunks_jina
+```dotenv
+PORT=5000
+CLIENT_ORIGIN=http://localhost:5173
+LOG_LEVEL=info
+
+# MongoDB
+MONGODB_URI=mongodb://127.0.0.1:27017/codetrek
+MONGODB_URI_TEST=mongodb://127.0.0.1:27017/codetrek_test
+
+# Authentication: use a strong random value of at least 32 characters
+JWT_SECRET=replace-with-a-strong-random-secret-of-at-least-32-characters
 
 # Embeddings
 EMBEDDING_PROVIDER=jina
 EMBEDDING_MODEL=jina-embeddings-v3
 EMBEDDING_DIMENSIONS=768
-JINA_API_KEY=<your Jina key>
+JINA_API_KEY=your-jina-api-key
 
-# Answer generation
-GEMINI_API_KEY=<your Gemini key>
+# Grounded answer generation
+GEMINI_API_KEY=your-gemini-api-key
+
+# Qdrant
+QDRANT_URL=https://your-qdrant-cluster-url
+QDRANT_API_KEY=your-qdrant-api-key
+QDRANT_COLLECTION=code_chunks_jina
+
+# Optional: improves GitHub API rate limits
+GITHUB_TOKEN=your-github-token
 ```
 
-> The `jina` provider requires `JINA_API_KEY`. The code also still supports `EMBEDDING_PROVIDER=gemini`. Use a separate collection for each embedding model, because vectors from different models cannot be mixed.
+**Configuration notes**
 
-### 3. Run locally
+- `MONGODB_URI_TEST` is part of the server's validated configuration and should point to a separate test database.
+- `JINA_API_KEY` is required when `EMBEDDING_PROVIDER=jina`.
+- `GEMINI_API_KEY` is used for grounded answer generation.
+- The Qdrant collection must use the same vector dimensions as the configured embedding provider. The example above uses 768 dimensions.
+- Never commit `.env` files or API keys. Keep real credentials in local environment files or your deployment platform's secret settings.
+
+### 4. Start the application
+
+Run the backend and frontend in separate terminals from the project root.
+
+**Terminal 1 — backend**
 
 ```bash
-# terminal 1
-cd server
-npm run dev
-
-# terminal 2
-cd client
-npm run dev
+npm run dev:server
 ```
 
-Open the address Vite prints (usually `http://localhost:5173`).
-
-> **Careful:** if your local `.env` points at the same MongoDB, Qdrant and API keys as production, local actions change production data and use real quota. Use separate resources for development when you can.
-
-### 4. Production build
+**Terminal 2 — frontend**
 
 ```bash
-cd client
-npm run build
+npm run dev:frontend
 ```
 
-## Demo mode operations
+Open the Vite development URL:
 
-Demo repositories are normal repositories that have been indexed and then flagged. Run these from the `server` folder.
+```text
+http://localhost:5173
+```
+
+### Production build
+
+The root package scripts can build the frontend and start the combined Express application:
 
 ```bash
-# Flag (or unflag) a repository as a public demo
-node scripts/setDemoRepository.js <repositoryId> true --title "Express.js" --description "Short description" --sort 0
-
-# Generate example answers (saved as pending_review)
-node scripts/generateDemoAnswers.js <repositoryId>
-
-# Review, then approve or reject
-node scripts/reviewDemoAnswers.js <repositoryId>
-node scripts/reviewDemoAnswers.js <repositoryId> --approve all
+npm run build:frontend
+npm run start:prod
 ```
 
-Approved answers are tied to the repository's active index version. If a demo repository is re-indexed, its answers must be regenerated and approved again.
+Set `NODE_ENV=production` and configure production environment variables in the deployment environment before starting the server.
 
 ## Testing
 
-```bash
-# backend
-cd server
-npx jest
+Run the backend Jest test suite from the project root:
 
-# frontend unit tests and production build
-cd client
-npm run build
+```bash
+npm test
 ```
 
-## Roadmap
+The server package also defines a separate integration-test command:
 
-- [ ] Private repository support through a GitHub App (read-only, least privilege)
-- [ ] Webhook-based re-indexing when a repository changes
-- [ ] More languages (Python, Java) through additional analyzers
-- [ ] Feature-flow tracing ("show me how registration works")
-- [ ] Impact analysis ("what could break if I change this file?")
-- [ ] Reuse source files already fetched during analysis to speed up indexing
+```bash
+npm run test:integration --prefix server
+```
 
-## Author
+Integration tests may require external services or network access depending on the test being run. Use dedicated test credentials and databases; never point tests at production data.
 
-Built by **Sarah**.
+## Project structure
 
-- GitHub: [sarah-builds](https://github.com/sarah-builds)
-- Live app: [codetrek.onrender.com](https://codetrek.onrender.com/)
+```text
+CodeTrek/
+├── client/                 # React + Vite frontend
+│   └── src/
+│       ├── components/     # Explorer, graph, and UI components
+│       ├── pages/          # Landing, dashboard, and explorer pages
+│       └── ...
+├── server/                 # Express backend
+│   ├── config/             # Validated application configuration
+│   ├── controllers/        # API request handlers
+│   ├── jobs/               # Background indexing and RAG jobs
+│   ├── models/             # Mongoose models
+│   ├── routes/             # API routes
+│   ├── services/           # GitHub, analysis, embeddings, RAG, Qdrant
+│   └── tests/              # Backend tests
+├── docs/                   # Project documentation
+├── scripts/                # Repository and maintenance scripts
+└── package.json            # Root development and production scripts
+```
 
-<!-- Add a LICENSE file and mention it here, e.g. "Released under the MIT License." -->
+## Security and reliability
+
+- JWT-based authentication uses an HttpOnly cookie.
+- Repository APIs enforce repository ownership checks.
+- Semantic retrieval is filtered to the current user, repository, and active RAG version.
+- AI citations are validated against retrieved source chunks before being returned.
+- External AI and vector-store calls include bounded retry and timeout handling.
+- Indexing and analysis work is tracked through persisted job records and versioned repository state.
+
+## Current scope
+
+CodeTrek's current repository-analysis workflow focuses on JavaScript, JSX, TypeScript, and TSX source files. The live demo is designed around public GitHub repositories. Results depend on the repository contents that can be fetched and successfully indexed; unsupported syntax, unavailable files, or insufficient retrieved context can limit analysis or AI answers.
+
+---
+
+<p align="center">
+  <strong>CodeTrek</strong><br />
+  Explore the structure. Follow the connections. Ask better questions.
+</p>
